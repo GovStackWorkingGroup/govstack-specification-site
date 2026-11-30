@@ -18,6 +18,25 @@ Every profile requires an explicit source, either `--source` or the
 `DOCS_SOURCE_ROOT` environment variable. There is no default, so a build cannot
 silently pick up a different or dirty checkout.
 
+## Conformance profiles, options and verification
+
+Framework sources can use the layout of the Specification Framework's ARCH-ADR-7, ARCH-ADR-6 and ARCH-ADR-8. Sources that still use `requirements/` render as before, with warnings, so Building Blocks can migrate one at a time.
+
+- **Conformance profiles (ARCH-ADR-7).** `toc.yml` lists `conformance-profiles` as one subsection per profile folder, with `introduction.md` first. The pages of a subsection resolve relative to that folder. Each introduction is served at the folder's route (`/conformance-profiles/<id>/`), because the folder name is the profile id. Its front matter (`type`, `description`, `requires`, `role`, `reference_architecture`) becomes a summary above the page. Functionality pages name their profile, the home page lists the profiles, and the sidebar groups each profile with a Core or Extension badge. Generation fails unless there is exactly one `CORE`, `requires` names only extension profiles without cycles, and the core requires nothing. A functionality missing from its introduction's links, `conformance` and `extension` fields, and `metadata.yml` `extensions` produce warnings and are ignored.
+- **Options and conditions (ARCH-ADR-6).** Options listed under a variation point's `options` render as cards nested beneath it, with `select`, `key`, `extension` (linked to the profile that meets the option), `presented_by`, `applies_when` and `applies_when_all`. A generated *Options and conditions* page lists, for every option key and every extension profile used in a condition, the requirements that apply when it holds. Conditions link to it. Options count towards the requirement total. Structural rules (at least two options, `select.min`, `n.m` ids, no `interaction` on a variation point, the core meeting `min` without extensions) are reported as warnings.
+- **Verification (ARCH-ADR-8).** A card identifies the boundary to test or the evidence to audit for `INTERNAL`. When any requirement declares `interaction`, requirements without it appear as unclassified, except variation points and options verified through an extension. The renderer warns about `observability` in that mode. It displays `observability` for specifications where no requirement declares `interaction`, such as the cross-functional requirements.
+
+A local link or image path that starts with `/` resolves against the specification's root, and is published under the build's `--base`. With `--base /bb/wallet/`, `/assets/cover.svg` becomes `/bb/wallet/assets/cover.svg`, so a specification only ever refers to its own assets. A path that escapes the root fails.
+
+A published page can link to an unlisted Markdown decision record under `ADR/`. The renderer adds the record to Resources at `resources/adr/` and follows its links to other decision records. Unlinked records stay outside the publication. Other Markdown pages must appear in `toc.yml`.
+
+`toc.yml` entries ending in `/` publish that folder's files with a download index, relative to their section. The build fails if the folder is missing. `terminology.yml` (`terms` with `term`/`definition`, or `entry` with `designation`/`description`) renders with one heading per term. `references.yml` supports both lists of citations and citations grouped by subject. Other YAML pages display their source.
+
+The root `.gitbook.yaml` can map former URLs to published pages, anchors, and
+support files. A page mapping from a directory-style URL emits a directory and an
+`.html` alias. The mapping sets its explicit query values and fragment, with the
+incoming URL supplying other query values and a fallback fragment.
+
 ## OpenAPI references
 
 Framework sources can opt into Scalar references with `api-references.yml`:
@@ -76,9 +95,42 @@ works as follows:
 npm run check -- --profile api-guide --source /absolute/path/to/api-design-guide --base /api-guide/ --output /absolute/path/to/scratch-output
 ```
 
-All previews bind to loopback. No deployment or publication command is included.
+All previews bind to loopback. `npm run publish` builds several specifications into one site; see [Publishing several Building Blocks](#publishing-several-building-blocks).
 `dev` generates source content once; regenerate after editing the authoritative
 input. Use a static build plus `preview` to verify the Pagefind search index.
+
+## Publishing several Building Blocks
+
+[`publish/building-blocks.yml`](publish/building-blocks.yml) lists the Building Blocks to publish, each with an `id`, `title`, `repository` (`owner/name` on GitHub), `ref` (branch, tag or commit) and an optional `description`. `npm run publish` builds them into one static site:
+
+```text
+<output>/index.html     landing page listing the Building Blocks and the commit each was built from
+<output>/bb/<id>/       one specification site per Building Block, built with the base <base>bb/<id>/
+```
+
+Use a new or empty output directory. The publisher builds and checks every
+Building Block in a staging directory and moves the complete site into the
+output directory after all checks pass. Root paths in a specification resolve
+under its own `bb/<id>/` folder. The landing page identifies local checkouts and
+marks any uncommitted changes when you build with `--sources`.
+
+```sh
+# Fetch each source at its ref, as CI does
+npm run publish -- --output /absolute/path/to/site --base / --unofficial
+# Or build from local checkouts named after each repository, such as ../bb-wallet
+npm run publish -- --sources .. --output /absolute/path/to/site --base /
+python3 -m http.server 4336 --directory /absolute/path/to/site
+```
+
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) tests and builds
+the combined site on pull requests, pushes to `main`, and manual runs. To enable
+deployments from `main` and the daily run at 04:17 UTC, set the repository
+variable `PUBLISH_PAGES` to `true` and select **GitHub Actions** in **Settings →
+Pages → Source**. The unofficial site is at
+`https://<owner>.github.io/<repository>/bb/<id>/`. The base is `/<repository>/`,
+or `/` for a `<owner>.github.io` repository. To publish a Building Block change
+before the next daily run, start the workflow on `main` from the Actions tab.
+Every repository in the publication list must be public.
 
 ## Unofficial deployments
 
