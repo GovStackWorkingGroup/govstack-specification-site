@@ -283,6 +283,9 @@ export function checkOptions(page, profile, warnings) {
     if (requirement.select.max !== undefined && !(Number.isInteger(requirement.select.max) && requirement.select.max >= min)) {
       warnings.push(`${page.sourceName}: select.max must be at least select.min`);
     }
+    if (Number.isInteger(requirement.select.max) && requirement.select.max > options.length) {
+      warnings.push(`${page.sourceName}: select.max must be no greater than the number of options`);
+    }
     for (const field of ['interaction', 'test', 'api_operation_id']) {
       if (requirement[field]) warnings.push(`${page.sourceName}: a variation point carries no ${field}; it is verified by counting the options that pass`);
     }
@@ -290,6 +293,13 @@ export function checkOptions(page, profile, warnings) {
     for (const option of options) {
       if (option?.level !== 'OPTION') warnings.push(`${page.sourceName}: option ${option?.key || option?.id || '(unnamed)'} must have level OPTION`);
       if (option?.select || option?.options) warnings.push(`${page.sourceName}: an option has no select and no options`);
+      if (option?.extension) {
+        for (const field of ['interaction', 'api_operation_id', 'test']) {
+          if (option[field] !== undefined) {
+            warnings.push(`${page.sourceName}: extension-backed option ${option.key || option.id || option.extension} must not declare ${field}; the extension profile supplies its verification`);
+          }
+        }
+      }
       const optionId = option?.id ? String(option.id) : '';
       if (optionId && (!parentId || !optionId.startsWith(`${parentId}.`) || !/^\d+$/.test(optionId.slice(parentId.length + 1)))) {
         warnings.push(`${page.sourceName}: option ${optionId} must be numbered ${parentId || 'n'}.m after its variation point`);
@@ -314,10 +324,9 @@ const BOUNDARY = {
   FILE: 'file',
 };
 
-// How a requirement is verified (ARCH-ADR-8). With an interaction, the method
-// follows from it and observability is no longer read. Without one, as in the
-// cross-functional requirements, observability is read as before.
-export function verificationOf(requirement, { isVariationPoint, isExtensionOption }) {
+// ARCH-ADR-8 derives verification from interaction. Legacy observability
+// applies when no requirement in the specification declares an interaction.
+export function verificationOf(requirement, { isVariationPoint, isExtensionOption, legacyObservability = false }) {
   if (isVariationPoint) return { method: 'counted', label: 'Counts the options that pass' };
   if (isExtensionOption) return { method: 'extension', label: "By the extension's tests" };
   const interaction = requirement.interaction;
@@ -328,7 +337,7 @@ export function verificationOf(requirement, { isVariationPoint, isExtensionOptio
     return { method: 'observable', label: `Tested at the ${BOUNDARY[interaction]} boundary` };
   }
   if (interaction) return { method: 'unknown', label: `Unknown interaction ${interaction}` };
-  if (requirement.observability) return { method: 'legacy', label: undefined };
+  if (legacyObservability && requirement.observability) return { method: 'legacy', label: undefined };
   return { method: 'unclassified', label: 'Unclassified' };
 }
 
@@ -363,15 +372,34 @@ function terminologyEntries(data) {
   });
 }
 
-function referenceEntries(data) {
-  const list = Array.isArray(data) ? data : data?.references;
-  if (!Array.isArray(list)) return undefined;
-  return list.map((item) => ({
+function referenceEntry(item) {
+  if (typeof item === 'string') {
+    return { title: yamlText(item), url: '', date: '', abstract: '' };
+  }
+  return {
     title: yamlText(item?.title ?? item?.name),
     url: yamlText(item?.url ?? item?.link),
     date: yamlText(item?.date),
     abstract: yamlText(item?.abstract ?? item?.description),
-  }));
+  };
+}
+
+function referenceGroups(data) {
+  const references = Array.isArray(data) ? data : data?.references;
+  if (Array.isArray(references)) {
+    return [{ title: '', entries: references.map(referenceEntry) }];
+  }
+  if (!references || typeof references !== 'object') return undefined;
+  const groups = [];
+  for (const [key, list] of Object.entries(references)) {
+    if (!Array.isArray(list)) return undefined;
+    const words = key.replaceAll('_', ' ').replaceAll('-', ' ');
+    groups.push({
+      title: words ? `${words[0].toUpperCase()}${words.slice(1)}` : '',
+      entries: list.map(referenceEntry),
+    });
+  }
+  return groups;
 }
 
 function markdownLinkText(value) {
@@ -406,18 +434,24 @@ export function yamlPage(sourceName, text) {
     }
   }
   if (base === 'references') {
-    const entries = referenceEntries(data);
-    if (entries) {
-      const body = entries
-        .filter((entry) => entry.title || entry.url)
-        .map((entry) => {
-          const title = markdownLinkText(entry.title || entry.url);
-          const link = entry.url ? `[${title}](<${entry.url}>)` : title;
-          const lines = [`- ${link}${entry.date ? ` (${entry.date})` : ''}`];
-          if (entry.abstract) lines.push(`\n  ${entry.abstract.replaceAll('\n', ' ')}`);
-          return lines.join('\n');
+    const groups = referenceGroups(data);
+    if (groups) {
+      const body = groups
+        .map((group) => {
+          const entries = group.entries
+            .filter((entry) => entry.title || entry.url)
+            .map((entry) => {
+              const title = markdownLinkText(entry.title || entry.url);
+              const link = entry.url ? `[${title}](<${entry.url}>)` : title;
+              const lines = [`- ${link}${entry.date ? ` (${entry.date})` : ''}`];
+              if (entry.abstract) lines.push(`\n  ${entry.abstract.replaceAll('\n', ' ')}`);
+              return lines.join('\n');
+            })
+            .join('\n');
+          return [group.title ? `## ${markdownLinkText(group.title)}` : '', entries].filter(Boolean).join('\n\n');
         })
-        .join('\n');
+        .filter(Boolean)
+        .join('\n\n');
       return { title: 'References', markdown: `${body}\n` };
     }
   }

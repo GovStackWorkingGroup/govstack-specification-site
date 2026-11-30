@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/pro
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 import YAML from 'yaml';
 
@@ -513,6 +514,82 @@ test('home metadata renders structured extensions and null author URNs faithfull
 
   for (const [source, contents] of before) {
     assert.equal((await readFile(source)).compare(contents), 0, `${path.basename(source)} changed`);
+  }
+});
+
+test('GitBook redirects preserve former functionality URLs, fragments, and support links', async () => {
+  const { sourceRoot, siteRoot } = await fixture();
+  await write(sourceRoot, 'README.md', '# Digital Registries\n\n## Attribution\n\nFixture credits.\n');
+  await write(sourceRoot, 'assets/legacy-vocabulary.ttl', '# Registry vocabulary fixture\n');
+  await write(sourceRoot, '.gitbook.yaml', `redirects:
+  former-home: "#attribution"
+  Former-home: "#attribution"
+  requirements/old-service: requirements/service.md
+  former-overview: requirements/service.md?view=compact#data-structures
+  former-vocabulary: assets/legacy-vocabulary.ttl
+`);
+  const manifest = await generateSite({ sourceRoot, siteRoot, base: '/registries/', unofficial: true });
+
+  for (const [legacy, target] of [
+    ['former-home/index.html', '/registries/#attribution'],
+    ['Former-home/index.html', '/registries/#attribution'],
+    ['requirements/old-service/index.html', '/registries/requirements/service/'],
+    ['requirements/old-service.html', '/registries/requirements/service/'],
+    ['former-overview/index.html', '/registries/requirements/service/?view=compact#data-structures'],
+    ['former-vocabulary/index.html', '/registries/assets/legacy-vocabulary.ttl'],
+    ['requirements/service.html', '/registries/requirements/service/'],
+  ]) {
+    assert.ok(manifest.redirects.some((entry) => entry.legacy === legacy && entry.target === target));
+    const output = await readFile(path.join(siteRoot, 'public', legacy), 'utf8');
+    assert.ok(output.includes(`url=${target}`));
+    assert.match(output, /content="noindex, nofollow"/);
+  }
+  assert.ok(manifest.supportFiles.includes('assets/legacy-vocabulary.ttl'));
+  await assert.rejects(readFile(path.join(siteRoot, 'public/former-vocabulary.html')), { code: 'ENOENT' });
+});
+
+test('redirects keep incoming queries and fragments when the mapping leaves them open', async () => {
+  const { sourceRoot, siteRoot } = await fixture();
+  await write(sourceRoot, '.gitbook.yaml', `redirects:
+  explicit: requirements/service.md?view=compact#data-structures
+  inherited: resources/linked.md
+`);
+  await generateSite({ sourceRoot, siteRoot, base: '/registries/' });
+
+  async function redirectTo(legacy, href) {
+    const html = await readFile(path.join(siteRoot, 'public', legacy, 'index.html'), 'utf8');
+    const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
+    assert.ok(script);
+    let destination;
+    const location = {
+      href,
+      origin: new URL(href).origin,
+      replace(value) { destination = value; },
+    };
+    runInNewContext(script, { URL, location });
+    return destination;
+  }
+  assert.equal(
+    await redirectTo('explicit', 'https://old.invalid/explicit?lang=en&view=full#old'),
+    '/registries/requirements/service/?view=compact&lang=en#data-structures',
+  );
+  assert.equal(
+    await redirectTo('inherited', 'https://old.invalid/inherited?lang=en&lang=fr#linked-heading'),
+    '/registries/resources/linked/?lang=en&lang=fr#linked-heading',
+  );
+});
+
+test('GitBook redirects reject unknown targets and occupied routes', async () => {
+  for (const [mapping, expected] of [
+    ['retired: introduction/missing.md', /target introduction\/missing\.md is not a navigation page or published support file/],
+    ['retired: requirements/service.md#missing-heading', /unknown fragment #missing-heading/],
+    ['requirements/service: resources/linked.md', /legacy route requirements\/service conflicts/],
+    ['retired: README.md\n  Retired: resources/linked.md', /legacy route Retired conflicts/],
+    ['../outside: resources/linked.md', /unsafe legacy route/],
+  ]) {
+    const { sourceRoot, siteRoot } = await fixture();
+    await write(sourceRoot, '.gitbook.yaml', `redirects:\n  ${mapping}\n`);
+    await assert.rejects(generateSite({ sourceRoot, siteRoot }), expected);
   }
 });
 

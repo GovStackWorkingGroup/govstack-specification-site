@@ -42,16 +42,16 @@ This release renders the Specification Framework changes proposed for the Archit
     - core variation points that cannot meet `min` without an extension;
     - duplicate keys;
     - conditions naming an unknown key or profile;
-    - options met by an unknown extension;
+    - options met by an unknown extension or declaring their own interaction, operation, or test while met by an extension;
     - `option_of`.
-- **Verification method (ARCH-ADR-8).** A requirement with an `interaction` shows how it is verified: tested at that boundary, or, for `INTERNAL`, audited against evidence. Variation points are verified by counting the options that pass, and options met by an extension by the extension's tests. A requirement with neither `interaction` nor `observability` is shown as unclassified, with a warning.
+- **Verification method (ARCH-ADR-8).** A requirement with an `interaction` identifies the boundary to test or the evidence to audit for `INTERNAL`. Variation points count the options that pass. Options met by claiming an extension use the extension's tests. Other requirements without a verification method appear as unclassified.
 - `toc.yml` entries ending in `/` publish that folder's files, relative to their section, with a download index and a sidebar link. A listed folder that does not exist fails the build.
-- `terminology.yml` renders as a page with one heading per term. It shows the definition, abbreviation, notes, source, origin and related terms, and accepts both the `terms` (`term`/`definition`) and the `entry` (`designation`/`description`) forms. `references.yml` renders as a list of linked references with dates and abstracts. Any other YAML page is shown verbatim in a code block.
+- `terminology.yml` renders as a page with one heading per term. It shows the definition, abbreviation, notes, source, origin and related terms, and accepts both the `terms` (`term`/`definition`) and the `entry` (`designation`/`description`) forms. `references.yml` supports both flat and grouped citations. Other YAML pages display their source.
 - Decision records: a Markdown page under `ADR/` that a published page links to is published under *Resources*, with a warning, and its links to other decision records are followed. Unlinked records are not published.
 - Publishing several Building Blocks:
   - [`publish/building-blocks.yml`](publish/building-blocks.yml) lists the Building Blocks to publish: Wallet (`feat/v2.0`) and Document Management (`v0.6`).
-  - [`scripts/publish.mjs`](scripts/publish.mjs) (`npm run publish`) fetches each source at its ref, or uses local checkouts with `--sources`. It builds and checks each one under `<base>bb/<id>/`, and writes a landing page that names the commit each was built from.
-  - [`.github/workflows/pages.yml`](.github/workflows/pages.yml) runs the tests and the publish command on every push to `main`, daily, and when started by hand. It deploys the result to GitHub Pages at `https://<owner>.github.io/<repository>/` when the repository variable `PUBLISH_PAGES` is `true`. Building Block repositories do not trigger it.
+  - [`scripts/publish.mjs`](scripts/publish.mjs) (`npm run publish`) builds and checks the full site in staging, then moves it into a new or empty output directory. The landing page shows the fetched revision or the local checkout and any uncommitted changes.
+  - [`.github/workflows/pages.yml`](.github/workflows/pages.yml) runs the tests and builds every configured Building Block on pull requests, pushes to `main`, and manual runs. Setting `PUBLISH_PAGES` to `true` enables deployment from `main` and daily builds.
 - Tests: [`tests/conformance-profiles.test.mjs`](tests/conformance-profiles.test.mjs) covers profiles, options, conditions, verification, folder entries, YAML pages, root paths and decision records with an abstract Building Block. [`tests/publish.test.mjs`](tests/publish.test.mjs) covers the publish list and landing page.
 - README sections on conformance profiles, options and verification, and on publishing several Building Blocks.
 - [`RELEASE_NOTES.md`](RELEASE_NOTES.md), with the steps for releasing a version of the renderer and the actions each kind of user takes when moving to it.
@@ -60,7 +60,7 @@ This release renders the Specification Framework changes proposed for the Archit
 
 - Version 0.2.0, up from 0.1.0.
 - A local link or image path starting with `/` resolves against the specification's root and is published under the build base. For example, `/assets/cover.svg` built with `--base /bb/wallet/` becomes `/bb/wallet/assets/cover.svg`. A path that escapes the root fails. Previously such paths were left unchanged and their targets were not published.
-- `observability` is shown only for requirements without an `interaction`, as in the cross-functional requirements. Where both are set, a warning says that `observability` is no longer read, and names both values when they disagree.
+- The renderer displays legacy `observability` when no requirement in the specification declares `interaction`. Once a requirement declares `interaction`, the renderer reports any legacy `observability` with a warning.
 - Conditions are labelled *Applies when*, *Applies when any of* and *Applies when all of*, instead of *Any of* and *All of*.
 - The requirements introduction counts options, and mentions "Unnumbered draft" only when a requirement has no id. It no longer calls every requirement an authoring draft.
 - Sidebar section labels replace hyphens with spaces, so the section reads *Conformance profiles*, not *Conformance-profiles*.
@@ -68,6 +68,9 @@ This release renders the Specification Framework changes proposed for the Archit
 
 ### Fixed
 
+- Former routes defined in `.gitbook.yaml` can continue to serve moved pages, including their links to anchors.
+- Linked decision records use `resources/adr/` so both the canonical page and the source-shaped alias build on case-insensitive filesystems.
+- Functionality pages with empty requirements retain their profile and capabilities.
 - `toc.yml` with subsections under any section, and an empty section such as `resources:` with no entries, no longer crash generation.
 - Folder entries such as `api/` and `tests/` no longer fail with `EISDIR`, so `bb-template` builds again.
 - `terminology.yml` and `references.yml` are no longer published as raw YAML under a Markdown page. They no longer get an HTML redirect written in place of the YAML file.

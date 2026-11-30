@@ -534,7 +534,11 @@ function requirementCard(requirement, anchor, context, parent) {
   const permanentId = requirement.id ? String(requirement.id) : 'Unnumbered draft';
   const kind = isVariationPoint ? 'Variation point' : isOption ? 'Option' : 'Requirement';
   const cssKind = kind.toLowerCase().replaceAll(' ', '-');
-  const verification = verificationOf(requirement, { isVariationPoint, isExtensionOption: Boolean(extension) });
+  const verification = verificationOf(requirement, {
+    isVariationPoint,
+    isExtensionOption: Boolean(extension),
+    legacyObservability: context.legacyObservability,
+  });
   const observability = observabilityWarning(requirement, verification, context.sourceName);
   if (observability) context.warnings.push(observability);
   if (verification.method === 'unclassified' && !requirement.option_of && !(requirement.select && !options.length)) {
@@ -638,8 +642,8 @@ function capabilityTitles(ids, context) {
 }
 
 function functionalityMarkup(frontmatter, context) {
-  const requirements = frontmatter.requirements ?? [];
-  if (!requirements.length) return undefined;
+  const requirements = frontmatter.requirements;
+  if (!Array.isArray(requirements)) return undefined;
   const facts = [];
   if (context.profile) {
     facts.push([
@@ -663,29 +667,33 @@ function functionalityMarkup(frontmatter, context) {
   const factMarkup = facts
     .map(([label, value]) => `<div><dt>${htmlEscape(label)}</dt><dd>${value}</dd></div>`)
     .join('');
-  const cards = requirements
-    .map((requirement, index) => requirementCard(requirement ?? {}, `requirement-${index + 1}`, context))
-    .join('\n');
-  const optionCount = requirements.reduce(
-    (total, requirement) => total + (Array.isArray(requirement?.options) ? requirement.options.length : 0),
-    0,
-  );
-  const unnumbered = flattenRequirements(requirements).some(({ requirement }) => !requirement?.id);
-  const counted = `${requirements.length} requirement${requirements.length === 1 ? '' : 's'}`;
-  const optionText = optionCount ? `, and ${optionCount} option${optionCount === 1 ? '' : 's'} beneath its variation points` : '';
-  return {
-    summary: `<div class="functionality-summary">
-  <p>${inlineHtml(String(frontmatter.description ?? '').trim())}</p>
-  ${factMarkup ? `<dl>${factMarkup}</dl>` : ''}
-</div>`,
-    requirements: `## Requirements
+  let requirementMarkup;
+  if (requirements.length) {
+    const cards = requirements
+      .map((requirement, index) => requirementCard(requirement ?? {}, `requirement-${index + 1}`, context))
+      .join('\n');
+    const optionCount = requirements.reduce(
+      (total, requirement) => total + (Array.isArray(requirement?.options) ? requirement.options.length : 0),
+      0,
+    );
+    const unnumbered = flattenRequirements(requirements).some(({ requirement }) => !requirement?.id);
+    const counted = `${requirements.length} requirement${requirements.length === 1 ? '' : 's'}`;
+    const optionText = optionCount ? `, and ${optionCount} option${optionCount === 1 ? '' : 's'} beneath its variation points` : '';
+    requirementMarkup = `## Requirements
 
 <p class="requirements-introduction">This functionality defines ${counted}${optionText}.${unnumbered ? ' “Unnumbered draft” reflects the source metadata and does not invent a permanent requirement identifier.' : ''}</p>
 
 <div class="requirements-list">
 ${cards}
 </div>
-`,
+`;
+  }
+  return {
+    summary: `<div class="functionality-summary">
+  <p>${inlineHtml(String(frontmatter.description ?? '').trim())}</p>
+  ${factMarkup ? `<dl>${factMarkup}</dl>` : ''}
+</div>`,
+    requirements: requirementMarkup,
   };
 }
 
@@ -1129,22 +1137,137 @@ async function copySupportFiles(
 }
 
 function redirectHtml(target, unofficial) {
-  const encoded = JSON.stringify(target);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="${supportRobots(unofficial)}"><meta http-equiv="refresh" content="0;url=${htmlEscape(target)}"><title>Redirecting…</title></head><body data-pagefind-ignore><p><a href="${htmlEscape(target)}">Continue to the Starlight page</a></p><script>location.replace(${encoded} + location.search + location.hash);</script></body></html>\n`;
+  const encoded = JSON.stringify(target).replaceAll('<', '\\u003c');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="${supportRobots(unofficial)}">
+<meta http-equiv="refresh" content="0;url=${htmlEscape(target)}">
+<title>Redirecting…</title>
+</head>
+<body data-pagefind-ignore>
+<p><a href="${htmlEscape(target)}">Continue to the current page</a></p>
+<script>
+const source = new URL(location.href);
+const destination = new URL(${encoded}, location.origin);
+const configuredQueryKeys = new Set(destination.searchParams.keys());
+for (const [key, value] of source.searchParams) {
+  if (!configuredQueryKeys.has(key)) destination.searchParams.append(key, value);
+}
+if (!destination.hash) destination.hash = source.hash;
+location.replace(destination.pathname + destination.search + destination.hash);
+</script>
+</body>
+</html>
+`;
 }
 
-async function writeRedirects(siteRoot, pages, base, unofficial) {
-  const redirects = [];
-  for (const page of pages) {
-    if (page.sourceName === 'README.md' || page.generated || !page.sourceName.endsWith('.md')) continue;
-    const legacy = page.sourceName.replace(/\.md$/, '.html');
-    const target = baseUrl(base, page.route ? `${page.route}/` : '');
+function safeLegacyRoute(legacy) {
+  const decoded = decodedPathname('.gitbook.yaml', legacy);
+  if (!decoded || decoded.trim() !== decoded || decoded.startsWith('/') || decoded.endsWith('/')
+    || /[\\?#\u0000-\u001f\u007f]/.test(decoded) || isExternalReference(decoded)
+    || path.posix.normalize(decoded) !== decoded || decoded === '.'
+    || decoded === '..' || decoded.startsWith('../') || !isPublishableSupportPath(decoded)) {
+    throw new Error(`.gitbook.yaml: unsafe legacy route ${JSON.stringify(legacy)}`);
+  }
+  return decoded;
+}
+
+async function gitBookRedirects(sourceRoot, snapshots) {
+  const name = '.gitbook.yaml';
+  let contents;
+  try {
+    contents = await readFile(path.join(sourceRoot, name));
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  snapshots.set(name, contents);
+  let redirects;
+  try {
+    redirects = YAML.parse(contents.toString('utf8'))?.redirects;
+  } catch (error) {
+    throw new Error(`${name}: invalid YAML: ${error.message}`);
+  }
+  if (redirects === undefined) return [];
+  if (!redirects || typeof redirects !== 'object' || Array.isArray(redirects)) {
+    throw new Error(`${name}: redirects must be a mapping`);
+  }
+  return Object.entries(redirects).map(([legacy, target]) => {
+    if (typeof target !== 'string' || !target.trim()) {
+      throw new Error(`${name}: redirect ${legacy} target must be a non-empty string`);
+    }
+    const reference = target.trim();
+    if (isExternalReference(reference) || reference.startsWith('/')) {
+      throw new Error(`${name}: redirect target must be repository-relative: ${reference}`);
+    }
+    const { pathname, query, fragment } = splitReference(reference);
+    const source = pathname ? safeRelativeTarget(name, decodedPathname(name, pathname), '.') : 'README.md';
+    return { legacy: safeLegacyRoute(legacy), source, query, fragment };
+  });
+}
+
+function gitBookRedirectTarget({ source, query, fragment }, pageRoutes, pageAnchors, supportFiles, base) {
+  if (pageRoutes.has(source)) {
+    const id = decodeURIComponent(fragment.slice(1));
+    if (id && !pageAnchors.get(source)?.has(id)) {
+      throw new Error(`.gitbook.yaml: unknown fragment ${fragment} on ${source}`);
+    }
+    const route = pageRoutes.get(source);
+    return `${baseUrl(base, route ? `${route}/` : '')}${query}${fragment}`;
+  }
+  if (!supportFiles.includes(source)) {
+    throw new Error(`.gitbook.yaml: target ${source} is not a navigation page or published support file`);
+  }
+  if (fragment) {
+    throw new Error(`.gitbook.yaml: support-file target ${source} cannot verify fragment ${fragment}`);
+  }
+  return `${baseUrl(base, source)}${query}`;
+}
+
+async function writeRedirects({
+  siteRoot, pages, pageRoutes, pageAnchors, supportFiles, supportIndexes, mappings, base, unofficial,
+}) {
+  const redirects = new Map();
+  const occupied = new Map([
+    '404.html',
+    ...supportFiles,
+    ...supportIndexes,
+    ...pages.map((page) => page.route ? `${page.route}/index.html` : 'index.html'),
+  ].map((output) => [output.toLowerCase(), null]));
+  async function write(legacy, target) {
     const output = path.join(siteRoot, 'public', legacy);
     await mkdir(path.dirname(output), { recursive: true });
     await writeFile(output, redirectHtml(target, unofficial));
-    redirects.push({ legacy, target });
+    occupied.set(legacy.toLowerCase(), target);
+    redirects.set(legacy, target);
   }
-  return redirects;
+
+  for (const page of pages) {
+    if (page.sourceName === 'README.md' || page.generated || !page.sourceName.endsWith('.md')) continue;
+    const legacy = page.sourceName.replace(/\.md$/, '.html');
+    await write(legacy, baseUrl(base, page.route ? `${page.route}/` : ''));
+  }
+  for (const mapping of mappings) {
+    const { legacy, source } = mapping;
+    const aliases = legacy.endsWith('.html') ? [legacy] : [path.posix.join(legacy, 'index.html')];
+    if (!legacy.endsWith('.html') && pageRoutes.has(source)) aliases.push(`${legacy}.html`);
+    const target = gitBookRedirectTarget(mapping, pageRoutes, pageAnchors, supportFiles, base);
+    for (const alias of aliases) {
+      const folded = alias.toLowerCase();
+      const conflict = [...occupied].some(([output, existingTarget]) =>
+        (output === folded && existingTarget !== target)
+        || output.startsWith(`${folded}/`)
+        || folded.startsWith(`${output}/`),
+      );
+      if (conflict) {
+        throw new Error(`.gitbook.yaml: legacy route ${legacy} conflicts with generated publication output`);
+      }
+      if (!redirects.has(alias)) await write(alias, target);
+    }
+  }
+  return [...redirects].map(([legacy, target]) => ({ legacy, target }));
 }
 
 async function writeSupportDirectoryIndexes(
@@ -1390,6 +1513,7 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     ['metadata.yml', metadataBuffer],
     ['authors.yml', authorsBuffer],
   ]);
+  const redirectMappings = await gitBookRedirects(absoluteSourceRoot, snapshots);
   let requirementCount = 0;
   const linkedDecisionRecords = [];
   // ordered grows while it is read, as linked decision records are found.
@@ -1405,7 +1529,9 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     const { node: frontmatterNode, value: frontmatter } = sourceFrontmatter(tree);
     const headings = headingDetails(tree, sourceName);
     const title = yaml?.title ?? pageLabel(sourceName, frontmatter, headings);
-    const route = routeFor(sourceName);
+    const route = linkedDecisionRecords.includes(sourceName)
+      ? path.posix.join('resources', routeFor(sourceName))
+      : routeFor(sourceName);
     const anchors = new Set([...headings.map((heading) => heading.id), ...standaloneAnchors(tree)]);
     // Decision records are not yet part of toc.yml. One that a published page links to
     // is published as a resource, so that the link resolves; it is followed in turn.
@@ -1474,6 +1600,9 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
   const conditions = collectConditions(functionalityPages, profiles, warnings);
   const keyView = keyViewPage({ conditions, profiles, pageRoutes, base: normalizedBase, metadata, warnings });
   const referencedSupportPaths = collectReferencedSupportPaths(loaded, pageSources);
+  for (const { source } of redirectMappings) {
+    if (!pageRoutes.has(source) && !/\.(?:md|ya?ml)$/i.test(source)) referencedSupportPaths.add(source);
+  }
   for (const folder of tocModel.folders) {
     let details;
     try {
@@ -1528,6 +1657,9 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     profilesById: new Map(profiles.map((profile) => [profile.id, profile])),
     capabilities: new Map((metadata.capabilities ?? []).map((capability) => [String(capability.id), capability])),
     keyView,
+    legacyObservability: !loaded.some((page) =>
+      flattenRequirements(page.frontmatter.requirements).some(({ requirement }) => requirement?.interaction),
+    ),
     warnings,
   };
 
@@ -1567,7 +1699,18 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     unofficial,
     tocModel.folders,
   );
-  const redirects = await writeRedirects(absoluteSiteRoot, loaded, normalizedBase, unofficial);
+  const publishedSupportFiles = [...new Set([...supportFiles, ...apiReferences.supportFiles])].toSorted();
+  const redirects = await writeRedirects({
+    siteRoot: absoluteSiteRoot,
+    pages: loaded,
+    pageRoutes,
+    pageAnchors,
+    supportFiles: publishedSupportFiles,
+    supportIndexes,
+    mappings: redirectMappings,
+    base: normalizedBase,
+    unofficial,
+  });
   const sourceState = await gitSourceState(absoluteSourceRoot);
   const version = (metadata.versions.find((item) => item.latest) ?? metadata.versions[0]).version;
   const manifest = {
@@ -1578,7 +1721,7 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     sourceDigest: sourceDigest(snapshots),
     requirementCount,
     sidebar,
-    supportFiles: [...new Set([...supportFiles, ...apiReferences.supportFiles])].toSorted(),
+    supportFiles: publishedSupportFiles,
     apiReferences: apiReferences.references,
     supportIndexes,
     redirects,

@@ -308,6 +308,71 @@ test('verification follows from interaction, and observability is read only with
   assert.ok(manifest.warnings.some((warning) => warning.includes('requirement 50 has no interaction')));
 });
 
+test('one nested interaction disables legacy observability across functionality pages', async () => {
+  const { sourceRoot, siteRoot } = await fixture({
+    files: {
+      'conformance-profiles/core-profile/functionalities/functionality-a.md': `---
+title: Functionality A
+description: Does A.
+requirements:
+  - id: '30'
+    status: PUBLISHED
+    level: REQUIRED
+    statement: The solution selects an option.
+    options:
+      - id: '30.1'
+        status: PUBLISHED
+        level: OPTION
+        interaction: FILE
+        statement: The solution handles a file.
+---
+`,
+      'conformance-profiles/extension-x/functionalities/functionality-x.md': `---
+title: Functionality X
+description: Does X.
+requirements:
+  - id: '40'
+    status: PUBLISHED
+    level: REQUIRED
+    observability: AUDITABLE
+    statement: The solution records X.
+---
+`,
+    },
+  });
+  const manifest = await generateSite({ sourceRoot, siteRoot, base: '/' });
+  const output = await page(siteRoot, 'conformance-profiles/extension-x/functionalities/functionality-x');
+  assert.match(output, /<dt>Verification<\/dt><dd>Unclassified<\/dd>/);
+  assert.doesNotMatch(output, /<span>Observability<\/span>/);
+  assert.ok(manifest.warnings.some((warning) => warning.includes('requirement 40 has no interaction')));
+});
+
+test('functionality metadata remains visible when its requirements list is empty', async () => {
+  const { sourceRoot, siteRoot } = await fixture({
+    files: {
+      'conformance-profiles/extension-y/functionalities/functionality-y.md': `---
+title: Functionality Y
+description: Explains Y before its requirements are defined.
+realises: [capability-one]
+applies_when: [extension-x]
+requirements: []
+---
+
+Applicability details.
+`,
+    },
+  });
+  await generateSite({ sourceRoot, siteRoot, base: '/docs/' });
+  const output = await page(siteRoot, 'conformance-profiles/extension-y/functionalities/functionality-y');
+  assert.match(output, /Explains Y before its requirements are defined\./);
+  assert.match(output, /<dt>Conformance profile<\/dt><dd><a href="\/docs\/conformance-profiles\/extension-y\/">Extension Y<\/a> \(extension\)<\/dd>/);
+  assert.match(output, /<dt>Capabilities<\/dt><dd>Capability One<\/dd>/);
+  assert.match(output, /<dt>Applies when<\/dt><dd><a class="requirement-condition" href="\/docs\/conformance-profiles\/options-and-conditions\/#extension-x">/);
+  assert.match(output, /Applicability details\./);
+  assert.doesNotMatch(output, /^## Requirements$/m);
+  assert.doesNotMatch(output, /class="requirements-list"/);
+});
+
 test('profile rules that navigation and links depend on fail generation', async () => {
   const cases = [
     [{ 'conformance-profiles/extension-x/introduction.md': '---\ntitle: X\ntype: CORE\n---\n' }, /exactly one CORE conformance profile, found 2/],
@@ -414,16 +479,37 @@ test('decision records that a page links to are published under resources', asyn
   assert.deepEqual(
     manifest.sidebar.find(({ label }) => label === 'Resources').items.slice(1),
     [
-      { label: 'First decision', slug: 'adr/example-adr-1' },
-      { label: 'Second decision', slug: 'adr/example-adr-2' },
+      { label: 'First decision', slug: 'resources/adr/example-adr-1' },
+      { label: 'Second decision', slug: 'resources/adr/example-adr-2' },
     ],
   );
-  assert.match(await page(siteRoot, 'introduction/purpose'), /\[the decision\]\(\/adr\/example-adr-1\/#context\)/);
+  assert.match(await page(siteRoot, 'introduction/purpose'), /\[the decision\]\(\/resources\/adr\/example-adr-1\/#context\)/);
+  assert.match(await page(siteRoot, 'resources/adr/example-adr-1'), /\[the second\]\(\/resources\/adr\/example-adr-2\/\)/);
+  assert.deepEqual(
+    manifest.redirects.filter(({ legacy }) => legacy.startsWith('ADR/')),
+    [
+      { legacy: 'ADR/EXAMPLE-ADR-1.html', target: '/resources/adr/example-adr-1/' },
+      { legacy: 'ADR/EXAMPLE-ADR-2.html', target: '/resources/adr/example-adr-2/' },
+    ],
+  );
   assert.equal(manifest.pages.some(({ source }) => source === 'ADR/EXAMPLE-ADR-3.md'), false);
   assert.ok(manifest.warnings.includes('ADR/EXAMPLE-ADR-2.md: not listed in toc.yml; published under resources because ADR/EXAMPLE-ADR-1.md links to it'));
 
   const other = await fixture({ files: { 'introduction/purpose.md': '[Notes](../notes/draft.md)\n', 'notes/draft.md': '# Draft\n' } });
   await assert.rejects(generateSite({ sourceRoot: other.sourceRoot, siteRoot: other.siteRoot, base: '/' }), /notes\/draft\.md is not listed in toc\.yml/);
+});
+
+test('a decision record listed in toc.yml keeps its canonical route and legacy alias', async () => {
+  const { sourceRoot, siteRoot } = await fixture({
+    toc: `${TOC}  ADR:\n    - EXAMPLE-ADR-1.md\n`,
+    files: {
+      'ADR/EXAMPLE-ADR-1.md': '# Listed decision\n',
+    },
+  });
+  const manifest = await generateSite({ sourceRoot, siteRoot, base: '/' });
+  assert.equal(manifest.pages.find(({ source }) => source === 'ADR/EXAMPLE-ADR-1.md').route, 'adr/example-adr-1');
+  assert.ok(manifest.redirects.some(({ legacy, target }) =>
+    legacy === 'ADR/EXAMPLE-ADR-1.html' && target === '/adr/example-adr-1/'));
 });
 
 test('a contract or test given as a URN or web URL is not turned into a local link', async () => {

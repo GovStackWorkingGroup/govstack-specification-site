@@ -8,7 +8,7 @@
 // The same command runs locally and in .github/workflows/pages.yml.
 
 import { execFile, spawn } from 'node:child_process';
-import { copyFile, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, promisify } from 'node:util';
@@ -62,8 +62,7 @@ function run(command, args, options = {}) {
 // Fetches one commit of the source without credentials, hooks or history.
 async function checkout(entry, checkouts) {
   const directory = path.join(checkouts, entry.id);
-  await rm(directory, { recursive: true, force: true });
-  await mkdir(directory, { recursive: true });
+  await mkdir(directory);
   const git = (...args) => execFileAsync('git', ['-C', directory, ...args]);
   await git('init', '-q');
   await git('remote', 'add', 'origin', `https://github.com/${entry.repository}.git`);
@@ -95,11 +94,14 @@ export function landingHtml(entries, { base, unofficial }) {
   const items = entries
     .map((entry) => {
       const source = `https://github.com/${entry.repository}/tree/${entry.commit ?? entry.ref}`;
-      const built = entry.commit ? `${entry.ref} @ ${entry.commit.slice(0, 7)}` : entry.ref;
+      const built = entry.local
+        ? `${entry.commit.slice(0, 7)}${entry.dirty ? ' + uncommitted changes' : ''}`
+        : entry.commit ? `${entry.ref} @ ${entry.commit.slice(0, 7)}` : entry.ref;
+      const sourceKind = entry.local ? 'Built from local checkout of' : 'Built from';
       return `<li>
   <a class="title" href="${htmlEscape(`${base}bb/${entry.id}/`)}">${htmlEscape(entry.title)}</a>
   ${entry.description ? `<p>${htmlEscape(entry.description)}</p>` : ''}
-  <p class="source">Built from <a href="${htmlEscape(source)}">${htmlEscape(entry.repository)}</a> <code>${htmlEscape(built)}</code></p>
+  <p class="source">${sourceKind} <a href="${htmlEscape(source)}">${htmlEscape(entry.repository)}</a> <code>${htmlEscape(built)}</code></p>
 </li>`;
     })
     .join('\n');
@@ -143,31 +145,87 @@ ${items}
 `;
 }
 
-export async function publish({ list = DEFAULT_LIST, output, base = '/', unofficial = false, sources, checkouts }) {
+async function outputState(outputRoot) {
+  try {
+    const details = await lstat(outputRoot);
+    if (!details.isDirectory()) throw new Error(`${outputRoot} must be a directory`);
+    if ((await readdir(outputRoot)).length) throw new Error(`${outputRoot} must be new or empty`);
+    return 'empty';
+  } catch (error) {
+    if (error.code === 'ENOENT') return 'missing';
+    throw error;
+  }
+}
+
+async function buildBuildingBlock({ entry, source, output, base, unofficial }) {
+  const site = path.join(rendererRoot, 'scripts/site.mjs');
+  const options = [
+    '--profile', 'framework',
+    '--source', await realpath(source),
+    '--base', `${base}bb/${entry.id}/`,
+    '--output', path.join(output, 'bb', entry.id),
+    ...(unofficial ? ['--unofficial'] : []),
+  ];
+  await run(process.execPath, [site, 'build', ...options], { cwd: rendererRoot });
+  await run(process.execPath, [site, 'test-served', ...options], { cwd: rendererRoot });
+}
+
+export async function publish({
+  list = DEFAULT_LIST,
+  output,
+  base = '/',
+  unofficial = false,
+  sources,
+  checkouts,
+  buildEntry = buildBuildingBlock,
+  checkoutEntry = checkout,
+}) {
   if (!output) throw new Error('--output is required');
   const siteBase = normalizeBase(base);
   const entries = parseList(await readFile(list, 'utf8'), path.relative(rendererRoot, list) || list);
   const outputRoot = path.resolve(output);
-  await mkdir(outputRoot, { recursive: true });
-  const checkoutRoot = sources ? undefined : path.resolve(checkouts ?? path.join(rendererRoot, '.generated/publish-sources'));
-  const site = path.join(rendererRoot, 'scripts/site.mjs');
-  for (const entry of entries) {
-    console.log(`\n== ${entry.title}: ${entry.repository} @ ${entry.ref}`);
-    const source = sources ? await localSource(entry, path.resolve(sources)) : await checkout(entry, checkoutRoot);
-    entry.commit = (await execFileAsync('git', ['-C', source, 'rev-parse', 'HEAD'])).stdout.trim();
-    const options = [
-      '--profile', 'framework',
-      '--source', await realpath(source),
-      '--base', `${siteBase}bb/${entry.id}/`,
-      '--output', path.join(outputRoot, 'bb', entry.id),
-      ...(unofficial ? ['--unofficial'] : []),
-    ];
-    await run(process.execPath, [site, 'build', ...options], { cwd: rendererRoot });
-    await run(process.execPath, [site, 'test-served', ...options], { cwd: rendererRoot });
+  const initialOutputState = await outputState(outputRoot);
+  const outputParent = path.dirname(outputRoot);
+  await mkdir(outputParent, { recursive: true });
+  const staging = await mkdtemp(path.join(outputParent, `.${path.basename(outputRoot)}.publish-`));
+  let checkoutRun;
+  let published = false;
+  try {
+    if (!sources) {
+      const checkoutRoot = path.resolve(checkouts ?? path.join(rendererRoot, '.generated/publish-sources'));
+      await mkdir(checkoutRoot, { recursive: true });
+      checkoutRun = await mkdtemp(path.join(checkoutRoot, '.publish-checkouts-'));
+    }
+    for (const entry of entries) {
+      console.log(`\n== ${entry.title}: ${entry.repository} @ ${entry.ref}`);
+      const source = sources
+        ? await localSource(entry, path.resolve(sources))
+        : await checkoutEntry(entry, checkoutRun);
+      entry.commit = (await execFileAsync('git', ['-C', source, 'rev-parse', 'HEAD'])).stdout.trim();
+      entry.local = Boolean(sources);
+      if (entry.local) {
+        entry.dirty = Boolean((await execFileAsync(
+          'git',
+          ['-C', source, 'status', '--porcelain=v1', '--untracked-files=normal'],
+        )).stdout.trim());
+      }
+      await buildEntry({ entry, source, output: staging, base: siteBase, unofficial });
+    }
+    await writeFile(path.join(staging, 'index.html'), landingHtml(entries, { base: siteBase, unofficial }));
+    await copyFile(path.join(rendererRoot, 'public/favicon.svg'), path.join(staging, 'favicon.svg'));
+    if (unofficial) await writeFile(path.join(staging, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
+
+    const finalOutputState = await outputState(outputRoot);
+    if (finalOutputState !== initialOutputState) {
+      throw new Error(`${outputRoot} changed while the site was being built`);
+    }
+    if (finalOutputState === 'empty') await rmdir(outputRoot);
+    await rename(staging, outputRoot);
+    published = true;
+  } finally {
+    if (!published) await rm(staging, { recursive: true, force: true });
+    if (checkoutRun) await rm(checkoutRun, { recursive: true, force: true });
   }
-  await writeFile(path.join(outputRoot, 'index.html'), landingHtml(entries, { base: siteBase, unofficial }));
-  await copyFile(path.join(rendererRoot, 'public/favicon.svg'), path.join(outputRoot, 'favicon.svg'));
-  if (unofficial) await writeFile(path.join(outputRoot, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
   console.log(`\nPublished ${entries.length} Building Blocks to ${outputRoot}`);
   return entries;
 }

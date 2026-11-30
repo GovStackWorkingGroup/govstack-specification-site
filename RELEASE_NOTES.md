@@ -84,14 +84,15 @@ Migrating is optional in this version, but the warnings tell you what to change.
 5. **Verification.**
    - Set `interaction` on every requirement except variation points, and remove `observability`.
    - Use `INTERNAL` only for what cannot be seen at any boundary, and list the evidence in `documentation`.
-   - A requirement with neither field shows as *Unclassified*.
+   - When any requirement declares `interaction`, the renderer uses the same verification model throughout the specification. A requirement without an interaction shows as *Unclassified* unless it is a variation point or an option verified through an extension.
 
 Also check these behaviour changes, whether or not you migrate:
 
 - **Root paths.** A link or image path starting with `/` now means the specification's root. A site built with `--base /bb/wallet/` turns `/assets/x.png` into `/bb/wallet/assets/x.png`. Write links to other Building Blocks or to `specs.govstack.global` as full `https://` URLs.
 - **Folder entries.** A `toc.yml` entry ending in `/` names a folder relative to its section, so `resources: [tests/]` means `resources/tests/`. A missing folder now fails the build instead of being skipped.
-- **Decision records.** A link to a Markdown page under `ADR/` publishes that page under *Resources*, with a warning. A link to any other Markdown page that `toc.yml` does not list still fails.
-- **Terminology and references.** `terminology.yml` and `references.yml` now render as pages instead of raw YAML. `references.md` works as before.
+- **Decision records.** A link to an unlisted Markdown page under `ADR/` publishes the record under *Resources* at `resources/adr/`. List other Markdown pages in `toc.yml`.
+- **Terminology and references.** `terminology.yml` and `references.yml` render as readable pages. References can be flat or grouped by subject.
+- **Former URLs.** Add mappings to `redirects` in the root `.gitbook.yaml` to preserve links when pages move. The renderer verifies that each target resolves to a published page, anchor, or support file.
 - **Contracts and tests.** A URN in `contract` or `test`, such as `govstack:spec:bb:information-mediator`, is shown as text instead of a broken link.
 
 After building, read `warnings` in `.generated/framework-*/publication.json`. It names each source line to correct.
@@ -114,9 +115,9 @@ These steps apply to CI that pins the renderer or uses `action.yml`:
 ### Pages publishers
 
 - **Enable GitHub Actions once.** On a fork they start disabled: open the **Actions** tab and enable workflows.
-- **Opt in to deploying:** in **Settings → Secrets and variables → Actions → Variables**, set the repository variable `PUBLISH_PAGES` to `true`. Without it, the workflow builds and checks on pushes but never deploys, and skips the daily run.
+- **Enable deployments.** In **Settings → Secrets and variables → Actions → Variables**, set `PUBLISH_PAGES` to `true` to enable deployment from `main` and the daily run.
 - **Set the Pages source:** in **Settings → Pages**, set **Source** to **GitHub Actions**.
 - **List the Building Blocks** in `publish/building-blocks.yml`. Each needs an `id`, `title`, `repository` and `ref`, and its repository must be public. A Building Block that fails its checks stops the whole deploy.
-- **When it runs.** The workflow runs on every push to `main` and daily at 04:17 UTC, and publishes at `https://<owner>.github.io/<repository>/bb/<id>/`, marked as an unofficial preview.
+- **Check before merging.** Pull requests build and check every configured Building Block. Pushes to `main` and manual runs also build the site. With deployment enabled, the daily run starts at 04:17 UTC and the unofficial preview is published at `https://<owner>.github.io/<repository>/bb/<id>/`.
 - **Publishing a Building Block change sooner.** Building Block repositories do not trigger the workflow, so their changes otherwise wait for the next daily run. To publish one sooner, go to **Actions → Publish specifications to GitHub Pages → Run workflow** on `main`.
 - **Re-enabling the schedule.** GitHub disables a scheduled workflow after 60 days without activity in this repository. If that happens, re-enable it from the **Actions** tab.
