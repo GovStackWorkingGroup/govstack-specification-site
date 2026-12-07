@@ -2,7 +2,7 @@
 
 All notable changes to the GovStack specification renderer are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.3.0 - 2026-12-07
 
 This release renders the Specification Framework as it stands on its `development` branch, after ARCH-ADR-7 was closed: the core and extensions move from `conformance-profiles/` to `modules/`, extensions have a lifecycle status,, functionalities realise capabilities (ARCH-TDR-1), and `terminology.yml` takes the one format set in GovStack Terminologies. The Wallet Building Block 2.0 draft and the Building Block template already use this layout.
 
