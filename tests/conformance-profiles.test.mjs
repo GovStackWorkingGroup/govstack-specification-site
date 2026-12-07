@@ -203,13 +203,15 @@ test('toc subsections under conformance-profiles resolve relative to each profil
   assert.deepEqual(model.profiles, [
     {
       id: 'core',
+      type: undefined,
+      layout: 'profiles',
       directory: 'conformance-profiles/core',
       introduction: 'conformance-profiles/core/introduction.md',
       pages: ['conformance-profiles/core/introduction.md', 'conformance-profiles/core/functionalities/a.md'],
     },
   ]);
   assert.deepEqual(model.sections.at(-1), { key: 'resources', items: [] });
-  assert.throws(() => parseToc({ 'conformance-profiles': ['loose.md'] }), /one subsection per profile folder/);
+  assert.throws(() => parseToc({ 'conformance-profiles': ['loose.md'] }), /one subsection per conformance profile folder/);
   assert.throws(() => parseToc({ 'conformance-profiles': [{ Core: ['introduction.md'] }] }), /kebab-case/);
   assert.throws(() => parseToc({ 'conformance-profiles': [{ core: ['functionalities/a.md', 'introduction.md'] }] }), /introduction\.md first/);
   assert.throws(() => parseToc({ 'conformance-profiles': [{ core: ['introduction.md', { nested: ['b.md'] }] }] }), /one level deep/);
@@ -253,13 +255,14 @@ test('conformance profiles get their own pages, navigation and home table', asyn
 
   const functionality = await page(siteRoot, 'conformance-profiles/core-profile/functionalities/functionality-a');
   assert.match(functionality, /<dt>Conformance profile<\/dt><dd><a href="\/docs\/conformance-profiles\/core-profile\/">Core Profile<\/a> \(core\)<\/dd>/);
-  assert.match(functionality, /<dt>Capabilities<\/dt><dd>Capability One<\/dd>/);
+  assert.match(functionality, /<dt>Capabilities<\/dt><dd><a href="\/docs\/#capability-capability-one">Capability One<\/a><\/dd>/);
   assert.doesNotMatch(functionality, /<dt>Conformance<\/dt>/);
   assert.doesNotMatch(functionality, /Does A\.<br>/);
 
   assert.ok(manifest.warnings.includes('metadata.yml: extensions is ignored; conformance profiles are declared in the introduction.md of each profile folder'));
   assert.ok(manifest.warnings.some((warning) => warning.includes('functionality-a.md: conformance and extension are ignored')));
   assert.ok(manifest.warnings.includes('conformance-profiles/extension-y/introduction.md: does not link to its functionality conformance-profiles/extension-y/functionalities/functionality-y.md'));
+  assert.ok(manifest.warnings.some((warning) => warning.startsWith('toc.yml: conformance-profiles is replaced by modules')));
 });
 
 test('options render beneath their variation point with conditions linked to their key view', async () => {
@@ -366,7 +369,7 @@ Applicability details.
   const output = await page(siteRoot, 'conformance-profiles/extension-y/functionalities/functionality-y');
   assert.match(output, /Explains Y before its requirements are defined\./);
   assert.match(output, /<dt>Conformance profile<\/dt><dd><a href="\/docs\/conformance-profiles\/extension-y\/">Extension Y<\/a> \(extension\)<\/dd>/);
-  assert.match(output, /<dt>Capabilities<\/dt><dd>Capability One<\/dd>/);
+  assert.match(output, /<dt>Capabilities<\/dt><dd><a href="\/docs\/#capability-capability-one">Capability One<\/a><\/dd>/);
   assert.match(output, /<dt>Applies when<\/dt><dd><a class="requirement-condition" href="\/docs\/conformance-profiles\/options-and-conditions\/#extension-x">/);
   assert.match(output, /Applicability details\./);
   assert.doesNotMatch(output, /^## Requirements$/m);

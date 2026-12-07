@@ -1,6 +1,7 @@
-// Source model of a framework-format specification: toc.yml structure, conformance
-// profiles (ARCH-ADR-7), options and conditions (ARCH-ADR-6), and the verification
-// method that follows from a requirement's interaction (ARCH-ADR-8).
+// Source model of a framework-format specification: toc.yml structure, the core and
+// extensions (ARCH-ADR-7), capabilities (ARCH-TDR-1), options and conditions
+// (ARCH-ADR-6), and the verification method that follows from a requirement's
+// interaction (ARCH-ADR-8).
 //
 // Nothing here changes normative content. It reads front matter, checks the
 // structural rules the renderer depends on, and reports the rest as warnings.
@@ -9,9 +10,15 @@ import path from 'node:path';
 
 import YAML from 'yaml';
 
+// The core and extensions live under modules/ (ARCH-ADR-7, as closed). Earlier drafts
+// of the decision put them in conformance-profiles/, which still renders with a warning.
+export const MODULE_SECTION = 'modules';
 export const PROFILE_SECTION = 'conformance-profiles';
 const KEBAB = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PROFILE_TYPES = new Set(['CORE', 'EXTENSION']);
+export const LIFECYCLE_STATUSES = ['DRAFT', 'WITHDRAWN', 'CANDIDATE', 'ACCEPTED', 'PUBLISHED', 'DEPRECATED'];
+const CORE_KEY = 'core';
+const EXTENSION_KEY = /^extensions\/(.+)$/;
 
 function assertSafeEntry(entry, where) {
   if (typeof entry !== 'string' || !entry.trim()) {
@@ -23,14 +30,21 @@ function assertSafeEntry(entry, where) {
 }
 
 // Reads toc.yml into ordered sections. A section's items are pages, folders (an
-// entry ending in "/"), titled subsections, or, under conformance-profiles, one
-// subsection per profile whose pages resolve relative to the profile's folder.
+// entry ending in "/"), titled subsections, or, under modules, one subsection per
+// module (the core, then each extension) whose pages resolve relative to the
+// module's folder. The legacy conformance-profiles section works the same way.
 export function parseToc(toc) {
   const sections = [];
   const ordered = ['README.md'];
   const seen = new Set(ordered);
   const folders = [];
   const profiles = [];
+  if (Object.hasOwn(toc, MODULE_SECTION) && Object.hasOwn(toc, PROFILE_SECTION)) {
+    throw new Error(`toc.yml: list the core and extensions under ${MODULE_SECTION} only; ${PROFILE_SECTION} is its former name`);
+  }
+  const moduleSection = Object.hasOwn(toc, PROFILE_SECTION) ? PROFILE_SECTION : MODULE_SECTION;
+  const layout = moduleSection === MODULE_SECTION ? 'modules' : 'profiles';
+  const noun = layout === 'modules' ? 'module' : 'conformance profile';
 
   function entryItem(directory, entry, where) {
     assertSafeEntry(entry, where);
@@ -54,9 +68,9 @@ export function parseToc(toc) {
     if (!Array.isArray(entries)) throw new Error(`toc.yml: ${section} must be a list`);
     const items = entries.map((entry) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-        if (section === PROFILE_SECTION) {
+        if (section === moduleSection) {
           throw new Error(
-            `toc.yml: ${PROFILE_SECTION} lists one subsection per profile folder, not the page ${JSON.stringify(entry)}`,
+            `toc.yml: ${moduleSection} lists one subsection per ${noun} folder, not the page ${JSON.stringify(entry)}`,
           );
         }
         return entryItem(section, entry, section);
@@ -75,31 +89,51 @@ export function parseToc(toc) {
           throw new Error(`toc.yml: ${section}: subsection ${name} contains another subsection; subsections are one level deep`);
         }
       }
-      if (section !== PROFILE_SECTION) {
+      if (section !== moduleSection) {
         return {
           kind: 'group',
           label: name,
           items: children.map((child) => entryItem(section, child, `${section}/${name}`)),
         };
       }
-      if (!KEBAB.test(name)) {
+      let id = name;
+      let type;
+      if (layout === 'modules') {
+        const extension = EXTENSION_KEY.exec(name);
+        if (name === CORE_KEY) {
+          type = 'CORE';
+          if (profiles.length) throw new Error(`toc.yml: ${MODULE_SECTION} lists the core first`);
+        } else if (extension) {
+          type = 'EXTENSION';
+          id = extension[1];
+          if (!KEBAB.test(id)) {
+            throw new Error(`toc.yml: extension folder ${id} must be kebab-case; the folder name is the extension id`);
+          }
+          if (id === CORE_KEY) throw new Error(`toc.yml: ${name}: an extension cannot be named ${CORE_KEY}`);
+        } else {
+          throw new Error(`toc.yml: ${MODULE_SECTION} lists ${CORE_KEY} and extensions/<id>, not ${name}`);
+        }
+      } else if (!KEBAB.test(name)) {
         throw new Error(`toc.yml: conformance profile folder ${name} must be kebab-case; the folder name is the profile id`);
       }
-      if (profiles.some((profile) => profile.id === name)) {
-        throw new Error(`toc.yml: conformance profile ${name} is listed twice`);
+      if (profiles.some((profile) => profile.id === id)) {
+        throw new Error(`toc.yml: ${noun} ${name} is listed twice`);
       }
       if (children[0] !== 'introduction.md') {
-        throw new Error(`toc.yml: conformance profile ${name} must list introduction.md first`);
+        throw new Error(`toc.yml: ${noun} ${name} must list introduction.md first`);
       }
       const directory = path.posix.join(section, name);
       const profileItems = children.map((child) => entryItem(directory, child, directory));
       const pages = profileItems.filter((item) => item.kind === 'page').map((item) => item.source);
-      profiles.push({ id: name, directory, introduction: pages[0], pages });
-      return { kind: 'profile', id: name, items: profileItems };
+      profiles.push({ id, type, layout, directory, introduction: pages[0], pages });
+      return { kind: 'profile', id, items: profileItems };
     });
     sections.push({ key: section, items });
   }
-  return { sections, ordered, pageSources: new Set(ordered), folders, profiles };
+  if (layout === 'modules' && profiles.length && profiles[0].type !== 'CORE') {
+    throw new Error(`toc.yml: ${MODULE_SECTION} lists the core first, under the key ${CORE_KEY}`);
+  }
+  return { sections, ordered, pageSources: new Set(ordered), folders, profiles, moduleSection, layout, noun };
 }
 
 // The profile that a page belongs to, by where its file is.
@@ -112,26 +146,63 @@ function asList(value) {
   return Array.isArray(value) ? value.map(String) : [String(value)];
 }
 
-// Completes each profile from the front matter of its introduction and checks the
+// The front matter of a module's introduction: the folder says whether it is the core
+// or an extension, the core is not declared, and an extension declares its id and
+// lifecycle status (ARCH-ADR-7, ARCH-ADR-5).
+function moduleDeclaration(profile, frontmatter, warnings) {
+  const where = profile.introduction;
+  if (frontmatter.type !== undefined) {
+    warnings.push(`${where}: type is ignored; the folder of a module says whether it is the core or an extension`);
+  }
+  if (profile.type === 'CORE') {
+    for (const field of ['id', 'status']) {
+      if (frontmatter[field] !== undefined) warnings.push(`${where}: the core is not declared; ${field} is ignored`);
+    }
+    return { status: '' };
+  }
+  if (frontmatter.id === undefined || frontmatter.id === null || frontmatter.id === '') {
+    warnings.push(`${where}: an extension declares its id, ${profile.id}, the name of its folder`);
+  } else if (String(frontmatter.id) !== profile.id) {
+    warnings.push(`${where}: id ${frontmatter.id} must be the name of the extension's folder, ${profile.id}; the folder name is used`);
+  }
+  let status = frontmatter.status === undefined || frontmatter.status === null || frontmatter.status === '' ? 'DRAFT' : String(frontmatter.status);
+  if (!LIFECYCLE_STATUSES.includes(status)) {
+    warnings.push(`${where}: status must be one of ${LIFECYCLE_STATUSES.join(', ')}, found ${status}`);
+  }
+  return { status };
+}
+
+// Completes each module from the front matter of its introduction and checks the
 // rules of ARCH-ADR-7 that the rendered navigation and links depend on.
 export function resolveProfiles(tocProfiles, pagesBySource, warnings) {
   const profiles = tocProfiles.map((profile) => {
     const page = pagesBySource.get(profile.introduction);
     const frontmatter = page.frontmatter;
-    if (!PROFILE_TYPES.has(frontmatter.type)) {
-      throw new Error(`${profile.introduction}: type must be CORE or EXTENSION, found ${JSON.stringify(frontmatter.type ?? null)}`);
+    const modules = profile.layout === 'modules';
+    const noun = modules ? 'module' : 'conformance profile';
+    let type = profile.type;
+    let status = '';
+    if (modules) {
+      ({ status } = moduleDeclaration(profile, frontmatter, warnings));
+    } else {
+      if (!PROFILE_TYPES.has(frontmatter.type)) {
+        throw new Error(`${profile.introduction}: type must be CORE or EXTENSION, found ${JSON.stringify(frontmatter.type ?? null)}`);
+      }
+      type = frontmatter.type;
     }
     const functionalities = profile.pages.filter((source) => source !== profile.introduction);
     for (const source of functionalities) {
       if (!source.startsWith(`${profile.directory}/functionalities/`)) {
-        warnings.push(`${source}: pages of a conformance profile other than its introduction belong in its functionalities/ folder`);
+        warnings.push(`${source}: pages of a ${noun} other than its introduction belong in its functionalities/ folder`);
       }
     }
-    if (!functionalities.length) warnings.push(`${profile.introduction}: conformance profile ${profile.id} lists no functionality`);
+    if (!functionalities.length) warnings.push(`${profile.introduction}: ${noun} ${profile.id} lists no functionality`);
     return {
       ...profile,
+      noun,
       title: page.title,
-      type: frontmatter.type,
+      type,
+      status,
       description: typeof frontmatter.description === 'string' ? frontmatter.description.trim() : '',
       requires: asList(frontmatter.requires),
       role: frontmatter.role ? String(frontmatter.role) : '',
@@ -142,8 +213,9 @@ export function resolveProfiles(tocProfiles, pagesBySource, warnings) {
   if (!profiles.length) return profiles;
   const cores = profiles.filter((profile) => profile.type === 'CORE');
   if (cores.length !== 1) {
+    const noun = profiles[0].layout === 'modules' ? 'core module' : 'CORE conformance profile';
     throw new Error(
-      `toc.yml: a specification has exactly one CORE conformance profile, found ${cores.length}${cores.length ? ` (${cores.map((profile) => profile.id).join(', ')})` : ''}`,
+      `toc.yml: a specification has exactly one ${noun}, found ${cores.length}${cores.length ? ` (${cores.map((profile) => profile.id).join(', ')})` : ''}`,
     );
   }
   const byId = new Map(profiles.map((profile) => [profile.id, profile]));
@@ -153,7 +225,11 @@ export function resolveProfiles(tocProfiles, pagesBySource, warnings) {
     }
     for (const id of profile.requires) {
       if (byId.get(id)?.type !== 'EXTENSION') {
-        throw new Error(`${profile.introduction}: requires ${id}, which is not an extension profile in toc.yml`);
+        throw new Error(`${profile.introduction}: requires ${id}, which is not an extension${profile.layout === 'modules' ? '' : ' profile'} in toc.yml`);
+      }
+      // A published extension can always be claimed, so it requires only published ones.
+      if (profile.status === 'PUBLISHED' && byId.get(id).status !== 'PUBLISHED') {
+        warnings.push(`${profile.introduction}: a PUBLISHED extension requires only PUBLISHED extensions, but ${id} is ${byId.get(id).status}`);
       }
     }
   }
@@ -162,7 +238,7 @@ export function resolveProfiles(tocProfiles, pagesBySource, warnings) {
   function visit(profile, trail) {
     if (done.has(profile.id)) return;
     if (visiting.has(profile.id)) {
-      throw new Error(`toc.yml: conformance profiles require each other in a cycle: ${[...trail, profile.id].join(' → ')}`);
+      throw new Error(`toc.yml: ${profile.layout === 'modules' ? 'extensions' : 'conformance profiles'} require each other in a cycle: ${[...trail, profile.id].join(' → ')}`);
     }
     visiting.add(profile.id);
     for (const id of profile.requires) visit(byId.get(id), [...trail, profile.id]);
@@ -174,17 +250,74 @@ export function resolveProfiles(tocProfiles, pagesBySource, warnings) {
 }
 
 // Each functionality listed in an introduction's Functionalities table is a file of
-// that profile, and each file of the profile is listed (ARCH-ADR-7, compiler checks).
+// that module, and each file of the module is listed (ARCH-ADR-7, compiler checks).
 export function checkProfileFunctionalityLinks(profile, linkedTargets, warnings) {
   const listed = new Set(linkedTargets.filter((target) => target.startsWith(`${profile.directory}/functionalities/`)));
   for (const target of linkedTargets) {
     if (/\/functionalities\/[^/]+\.md$/.test(target) && !target.startsWith(`${profile.directory}/`)) {
-      warnings.push(`${profile.introduction}: links to ${target}, a functionality of another conformance profile`);
+      warnings.push(`${profile.introduction}: links to ${target}, a functionality of another ${profile.noun}`);
     }
   }
   for (const source of profile.functionalities) {
     if (!listed.has(source)) warnings.push(`${profile.introduction}: does not link to its functionality ${source}`);
   }
+}
+
+// In the modules layout, a functionality's conformance and extension fields say again
+// what the folder of its file says. The two must agree (ARCH-ADR-7); the official
+// compiler fails when they do not, and this preview renders by the folder and warns.
+export function checkFunctionalityModule(page, profile, warnings) {
+  if (profile?.layout !== 'modules' || page.sourceName === profile.introduction) return;
+  const { conformance = 'CORE', extension } = page.frontmatter;
+  const hasExtension = extension !== undefined && extension !== null && extension !== '';
+  if (!PROFILE_TYPES.has(conformance)) {
+    warnings.push(`${page.sourceName}: conformance must be CORE or EXTENSION, found ${conformance}`);
+  } else if (conformance !== profile.type) {
+    warnings.push(`${page.sourceName}: conformance is ${conformance}, but the file sits in ${profile.directory}/; the two must agree`);
+  }
+  if (profile.type === 'EXTENSION' && conformance === 'EXTENSION' && String(extension ?? '') !== profile.id) {
+    warnings.push(`${page.sourceName}: extension must be ${profile.id}, the folder the file sits in${hasExtension ? `, not ${extension}` : ''}`);
+  }
+  if (profile.type === 'CORE' && conformance !== 'EXTENSION' && hasExtension) {
+    warnings.push(`${page.sourceName}: a core functionality names no extension, found ${extension}`);
+  }
+}
+
+// The capabilities declared in metadata.yml and the functionalities that realise
+// them (ARCH-TDR-1). Every capability is realised, and in the modules layout every
+// functionality realises at least one capability.
+export function collectCapabilities(metadata, functionalityPages, profiles, warnings) {
+  const declared = Array.isArray(metadata.capabilities) ? metadata.capabilities : [];
+  if (metadata.capabilities !== undefined && metadata.capabilities !== null && !Array.isArray(metadata.capabilities)) {
+    warnings.push('metadata.yml: capabilities must be a list');
+  }
+  const capabilities = new Map();
+  for (const capability of declared) {
+    const id = capability?.id === undefined || capability?.id === null ? '' : String(capability.id);
+    if (!id) {
+      warnings.push(`metadata.yml: capability ${capability?.title ?? '(untitled)'} has no id`);
+      continue;
+    }
+    if (capabilities.has(id)) {
+      warnings.push(`metadata.yml: capability ${id} is declared twice`);
+      continue;
+    }
+    capabilities.set(id, { ...capability, id, realisedBy: [] });
+  }
+  for (const page of functionalityPages) {
+    const profile = profileForSource(profiles, page.sourceName);
+    const realises = asList(page.frontmatter.realises);
+    if (!realises.length && profile?.layout === 'modules' && capabilities.size) {
+      warnings.push(`${page.sourceName}: realises no capability; every functionality realises at least one`);
+    }
+    for (const id of realises) capabilities.get(id)?.realisedBy.push(page);
+  }
+  if (functionalityPages.length) {
+    for (const capability of capabilities.values()) {
+      if (!capability.realisedBy.length) warnings.push(`metadata.yml: capability ${capability.id} is realised by no functionality`);
+    }
+  }
+  return capabilities;
 }
 
 // All requirements of a functionality, with options flattened after their
@@ -201,7 +334,7 @@ export function flattenRequirements(requirements = []) {
   return flat;
 }
 
-// Indexes the keys of options and the ids of extension profiles, which are the
+// Indexes the keys of options and the ids of extensions, which are the
 // names applies_when, applies_when_all and presented_by may use, and collects the
 // requirements that each name makes apply (the views by key of ARCH-ADR-6).
 export function collectConditions(functionalityPages, profiles, warnings) {
@@ -215,7 +348,7 @@ export function collectConditions(functionalityPages, profiles, warnings) {
       if (!entry.parent || key === undefined || key === null || key === '') continue;
       const name = String(key);
       if (names.has(name)) {
-        warnings.push(`${page.sourceName}: option key ${name} is not unique across the options and extension profiles of the specification`);
+        warnings.push(`${page.sourceName}: option key ${name} is not unique across the options and extensions of the specification`);
         continue;
       }
       names.set(name, { kind: 'option', name, page, ...entry, uses: [] });
@@ -226,7 +359,7 @@ export function collectConditions(functionalityPages, profiles, warnings) {
     const fileConditions = asList(page.frontmatter.applies_when);
     const fileAllConditions = asList(page.frontmatter.applies_when_all);
     for (const name of [...fileConditions, ...fileAllConditions]) {
-      if (!names.has(name)) warnings.push(`${page.sourceName}: applies_when names ${name}, which is neither an option key nor an extension profile`);
+      if (!names.has(name)) warnings.push(`${page.sourceName}: applies_when names ${name}, which is neither an option key nor an extension`);
       else names.get(name).uses.push({ page, anchor: undefined, requirement: undefined, mode: fileAllConditions.includes(name) ? 'all' : 'any' });
     }
     for (const entry of flattenRequirements(page.frontmatter.requirements)) {
@@ -234,23 +367,23 @@ export function collectConditions(functionalityPages, profiles, warnings) {
       for (const [field, mode] of [['applies_when', 'any'], ['applies_when_all', 'all']]) {
         for (const name of asList(requirement[field])) {
           if (!names.has(name)) {
-            warnings.push(`${page.sourceName}: ${field} names ${name}, which is neither an option key nor an extension profile`);
+            warnings.push(`${page.sourceName}: ${field} names ${name}, which is neither an option key nor an extension`);
             continue;
           }
           names.get(name).uses.push({ page, ...entry, mode });
         }
       }
       for (const name of asList(requirement.presented_by)) {
-        if (!names.has(name)) warnings.push(`${page.sourceName}: presented_by names ${name}, which is neither an option key nor an extension profile`);
+        if (!names.has(name)) warnings.push(`${page.sourceName}: presented_by names ${name}, which is neither an option key nor an extension`);
       }
       if (requirement.extension !== undefined && requirement.extension !== null && requirement.extension !== '') {
         const extension = String(requirement.extension);
         if (!entry.parent) {
           // A requirement-level `extension` is the legacy ARCH-ADR-7 Option 3 field, handled by the caller.
         } else if (!profileIds.size) {
-          warnings.push(`${page.sourceName}: option is met by claiming ${extension}, but the specification declares no conformance profiles`);
+          warnings.push(`${page.sourceName}: option is met by claiming ${extension}, but the specification declares no extensions`);
         } else if (names.get(extension)?.kind !== 'extension') {
-          warnings.push(`${page.sourceName}: option is met by claiming ${extension}, which is not an extension profile in toc.yml`);
+          warnings.push(`${page.sourceName}: option is met by claiming ${extension}, which is not an extension in toc.yml`);
         }
       }
     }
