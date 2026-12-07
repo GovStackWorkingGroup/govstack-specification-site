@@ -26,8 +26,10 @@ import { isPublishableSupportPath } from '../scripts/support-paths.mjs';
 import { apiReferenceMarkup, apiReferenceSidebar, prepareApiReferences } from '../scripts/api-references.mjs';
 import {
   PROFILE_SECTION,
+  checkFunctionalityModule,
   checkOptions,
   checkProfileFunctionalityLinks,
+  collectCapabilities,
   collectConditions,
   flattenRequirements,
   observabilityWarning,
@@ -636,9 +638,18 @@ function capabilityTitles(ids, context) {
         context.warnings.push(`${context.sourceName}: realises ${id}, which is not a capability in metadata.yml`);
         return `<code>${htmlEscape(id)}</code>`;
       }
-      return htmlEscape(capability.title ?? id);
+      const label = htmlEscape(capability.title ?? id);
+      return context.capabilitiesOnHome ? `<a href="${htmlEscape(`${baseUrl(context.base)}#${capabilityAnchor(id)}`)}">${label}</a>` : label;
     })
     .join(', ');
+}
+
+function capabilityAnchor(id) {
+  return `capability-${slug(id)}`;
+}
+
+function profileNoun(profile) {
+  return profile.layout === 'modules' ? 'Module' : 'Conformance profile';
 }
 
 function functionalityMarkup(frontmatter, context) {
@@ -647,10 +658,10 @@ function functionalityMarkup(frontmatter, context) {
   const facts = [];
   if (context.profile) {
     facts.push([
-      'Conformance profile',
+      profileNoun(context.profile),
       `${profileLink(context.profile.id, context)} (${profileTypeLabel(context.profile).toLowerCase()})`,
     ]);
-    if (frontmatter.conformance !== undefined || frontmatter.extension !== undefined) {
+    if (context.profile.layout !== 'modules' && (frontmatter.conformance !== undefined || frontmatter.extension !== undefined)) {
       context.warnings.push(`${context.sourceName}: conformance and extension are ignored; a functionality belongs to the conformance profile whose folder holds it`);
     }
   } else {
@@ -697,15 +708,31 @@ ${cards}
   };
 }
 
-// The facts of a conformance profile, from the front matter of its introduction.
+function statusLabel(status) {
+  return status ? status[0] + status.slice(1).toLowerCase() : '';
+}
+
+// What the status of an extension means for a conformance claim (ARCH-ADR-7).
+function claimability(status) {
+  if (status === 'PUBLISHED') return 'Can be claimed';
+  if (status === 'DEPRECATED') return 'Deprecated: not accepted in a new conformance declaration';
+  if (status === 'WITHDRAWN') return 'Withdrawn: cannot be claimed';
+  return 'Not yet: only a published extension can be claimed';
+}
+
+// The facts of a module, from the front matter of its introduction.
 function profileMarkup(profile, context) {
   const core = context.profiles.find((candidate) => candidate.type === 'CORE');
+  const modules = profile.layout === 'modules';
   const buildsOn = profile.type === 'CORE'
-    ? 'Every conformant software solution meets this profile'
+    ? `Every conformant software solution meets this ${modules ? 'module' : 'profile'}`
     : [core.id, ...profile.requires].map((id) => profileLink(id, context)).join(', ');
+  const extensionStatus = modules && profile.type === 'EXTENSION';
   const facts = [
     ['Type', profile.type === 'CORE' ? 'Core' : 'Extension'],
-    ['Id', `<code>${htmlEscape(profile.id)}</code>`],
+    ['Id', modules && profile.type === 'CORE' ? '' : `<code>${htmlEscape(profile.id)}</code>`],
+    ['Status', extensionStatus ? `<code>${htmlEscape(profile.status)}</code>` : ''],
+    ['Claims', extensionStatus ? htmlEscape(claimability(profile.status)) : ''],
     [profile.type === 'CORE' ? 'Claimed by' : 'Builds on', buildsOn],
     ['Role', profile.role ? htmlEscape(profile.role) : ''],
     ['Reference architecture', profile.referenceArchitecture ? `<code>${htmlEscape(profile.referenceArchitecture)}</code>` : ''],
@@ -747,6 +774,22 @@ function extensionsMetadata(extensions) {
 
 function profilesTable(context) {
   const core = context.profiles.find((profile) => profile.type === 'CORE');
+  if (core.layout === 'modules') {
+    const rows = context.profiles.map((profile) => {
+      const href = profileHref(profile, context);
+      const extension = profile.type === 'EXTENSION';
+      const requires = profile.requires.map((id) => `\`${id}\``).join(', ');
+      return `| [${markdownTableCell(profile.title)}](${href}) | ${extension ? `\`${profile.id}\`` : ''} | ${profileTypeLabel(profile)} | ${extension ? statusLabel(profile.status) : ''} | ${requires} | ${markdownTableCell(profile.description)} |`;
+    });
+    return `## Modules
+
+Every conformant software solution meets the core. A software solution may claim extensions in addition to it, and meets each extension it claims, and each extension that one requires, in full. Only a published extension can be claimed.
+
+| Module | Id | Type | Status | Requires | Description |
+| --- | --- | --- | --- | --- | --- |
+${rows.join('\n')}
+`;
+  }
   const rows = context.profiles.map((profile) => {
     const href = profileHref(profile, context);
     const buildsOn = profile.type === 'CORE'
@@ -778,16 +821,33 @@ function homeMetadataMarkup(metadata, authors, context) {
   ];
   if (context.profiles.length) {
     if (metadata.extensions !== undefined) {
-      context.warnings.push('metadata.yml: extensions is ignored; conformance profiles are declared in the introduction.md of each profile folder');
+      context.warnings.push(
+        context.profiles[0].layout === 'modules'
+          ? 'metadata.yml: extensions is ignored; each extension is declared in the introduction.md of its folder under modules/extensions/'
+          : 'metadata.yml: extensions is ignored; conformance profiles are declared in the introduction.md of each profile folder',
+      );
     }
   } else {
     facts.push(['Extensions', extensionsMetadata(metadata.extensions)]);
   }
-  const capabilities = (metadata.capabilities ?? [])
-    .map(
-      (capability) =>
-        `### ${capability.title}\n\n**Key:** \`${capability.id}\`\n\n${capability.description}`,
-    )
+  const capabilities = [...context.capabilities.values()]
+    .map((capability) => {
+      const realisedBy = capability.realisedBy.map((page) => {
+        const profile = profileForSource(context.profiles, page.sourceName);
+        const module = profile ? ` (${profile.type === 'CORE' ? 'core' : htmlEscape(profile.title)})` : '';
+        return `<a href="${htmlEscape(baseUrl(context.base, page.route ? `${page.route}/` : ''))}">${htmlEscape(page.title)}</a>${module}`;
+      });
+      return [
+        `<a id="${capabilityAnchor(capability.id)}"></a>`,
+        '',
+        `### ${capability.title ?? capability.id}`,
+        '',
+        `**Key:** \`${capability.id}\``,
+        '',
+        String(capability.description ?? ''),
+        ...(realisedBy.length ? ['', `<p class="capability-realised-by">Realised by ${realisedBy.join(', ')}</p>`] : []),
+      ].join('\n');
+    })
     .join('\n\n');
   const authorRows = (authors.authors ?? [])
     .map((author) => {
@@ -804,10 +864,7 @@ function homeMetadataMarkup(metadata, authors, context) {
 ${facts.map(([label, value]) => `| ${markdownTableCell(label)} | ${markdownTableCell(value)} |`).join('\n')}
 
 ${context.profiles.length ? profilesTable(context) : ''}
-## Capabilities
-
-${capabilities}
-
+${capabilities ? `## Capabilities\n\n${capabilities}\n` : ''}
 ## Authors
 
 | Name | Role | URN |
@@ -894,6 +951,7 @@ function sectionLabel(section) {
 }
 
 function sidebarFromToc(tocModel, pagesBySource, { profiles, keyView }) {
+  const moduleSection = tocModel.moduleSection ?? PROFILE_SECTION;
   const sidebar = [{ label: 'Home', slug: '' }];
   const link = (source, label) => {
     const page = pagesBySource.get(source);
@@ -907,9 +965,13 @@ function sidebarFromToc(tocModel, pagesBySource, { profiles, keyView }) {
     }
     if (entry.kind === 'group') return { label: entry.label, items: entry.items.map(item) };
     const profile = profiles.find((candidate) => candidate.id === entry.id);
+    const unpublished = profile.layout === 'modules' && profile.type === 'EXTENSION' && profile.status !== 'PUBLISHED';
     return {
       label: profile.title,
-      badge: { text: profile.type === 'CORE' ? 'Core' : 'Extension', variant: profile.type === 'CORE' ? 'note' : 'default' },
+      badge: {
+        text: profile.type === 'CORE' ? 'Core' : unpublished ? `Extension · ${statusLabel(profile.status)}` : 'Extension',
+        variant: profile.type === 'CORE' ? 'note' : profile.status === 'DEPRECATED' || profile.status === 'WITHDRAWN' ? 'caution' : 'default',
+      },
       items: entry.items.map((child) =>
         child.kind === 'page' && child.source === profile.introduction ? link(child.source, 'Introduction') : item(child),
       ),
@@ -917,10 +979,10 @@ function sidebarFromToc(tocModel, pagesBySource, { profiles, keyView }) {
   };
   for (const section of tocModel.sections) {
     const items = section.items.map(item);
-    if (section.key === PROFILE_SECTION && keyView) items.push({ label: keyView.title, slug: keyView.route });
+    if (section.key === moduleSection && keyView) items.push({ label: keyView.title, slug: keyView.route });
     sidebar.push({ label: sectionLabel(section.key), items });
   }
-  if (keyView && !tocModel.sections.some((section) => section.key === PROFILE_SECTION)) {
+  if (keyView && !tocModel.sections.some((section) => section.key === moduleSection)) {
     sidebar.push({ label: keyView.title, slug: keyView.route });
   }
   return sidebar;
@@ -1397,11 +1459,11 @@ function htmlLink(href, label) {
 // requirements whose applies_when names it, grouped by functionality. It is
 // generated from the functionality files, so it never disagrees with them, and it
 // is informative: conformance is still assessed per requirement.
-function keyViewPage({ conditions, profiles, pageRoutes, base, metadata }) {
+function keyViewPage({ conditions, profiles, pageRoutes, base, metadata, moduleSection }) {
   const entries = [...conditions.values()];
   const options = entries.filter((entry) => entry.kind === 'option');
   if (!options.length && !entries.some((entry) => entry.uses.length)) return undefined;
-  const route = profiles.length ? `${PROFILE_SECTION}/options-and-conditions` : 'options-and-conditions';
+  const route = profiles.length ? `${moduleSection}/options-and-conditions` : 'options-and-conditions';
   const slugger = new GithubSlugger();
   const anchors = new Map();
   const profileOf = (page) => profileForSource(profiles, page.sourceName);
@@ -1521,7 +1583,7 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     const sourceBuffer = await readFile(path.join(absoluteSourceRoot, sourceName));
     snapshots.set(sourceName, sourceBuffer);
     // terminology.yml and references.yml are rendered from their data; the source bytes stay in the digest.
-    const yaml = /\.ya?ml$/i.test(sourceName) ? yamlPage(sourceName, sourceBuffer.toString('utf8')) : undefined;
+    const yaml = /\.ya?ml$/i.test(sourceName) ? yamlPage(sourceName, sourceBuffer.toString('utf8'), warnings) : undefined;
     const normalized = normalizeDuplicateAnchors(yaml ? yaml.markdown : sourceBuffer.toString('utf8'), sourceName);
     warnings.push(...normalized.warnings);
     const source = normalized.source;
@@ -1581,7 +1643,10 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     page.route = page.route.replace(/\/introduction$/, '');
   }
   if (profiles.length && tocModel.sections.some((section) => section.key === 'requirements')) {
-    warnings.push('toc.yml: requirements is replaced by conformance-profiles; list every functionality under its profile');
+    warnings.push(`toc.yml: requirements is replaced by ${tocModel.moduleSection}; list every functionality under its ${tocModel.noun}`);
+  }
+  if (tocModel.layout === 'profiles' && profiles.length) {
+    warnings.push(`toc.yml: ${PROFILE_SECTION} is replaced by modules, with the core in modules/core/ and each extension in modules/extensions/<id>/ (ARCH-ADR-7)`);
   }
   addArchiveCompatibilityAnchors(loaded, warnings);
   const pageRoutes = new Map(loaded.map((page) => [page.sourceName, page.route]));
@@ -1597,8 +1662,18 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
   }
   const functionalityPages = loaded.filter((page) => page.frontmatter.requirements?.length);
   for (const page of functionalityPages) checkOptions(page, profileForSource(profiles, page.sourceName), warnings);
+  for (const page of loaded) checkFunctionalityModule(page, profileForSource(profiles, page.sourceName), warnings);
   const conditions = collectConditions(functionalityPages, profiles, warnings);
-  const keyView = keyViewPage({ conditions, profiles, pageRoutes, base: normalizedBase, metadata, warnings });
+  const capabilities = collectCapabilities(
+    metadata,
+    loaded.filter((page) => {
+      const profile = profileForSource(profiles, page.sourceName);
+      return profile ? page.sourceName !== profile.introduction : page.frontmatter.requirements?.length;
+    }),
+    profiles,
+    warnings,
+  );
+  const keyView = keyViewPage({ conditions, profiles, pageRoutes, base: normalizedBase, metadata, moduleSection: tocModel.moduleSection, warnings });
   const referencedSupportPaths = collectReferencedSupportPaths(loaded, pageSources);
   for (const { source } of redirectMappings) {
     if (!pageRoutes.has(source) && !/\.(?:md|ya?ml)$/i.test(source)) referencedSupportPaths.add(source);
@@ -1655,7 +1730,8 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     base: normalizedBase,
     profiles,
     profilesById: new Map(profiles.map((profile) => [profile.id, profile])),
-    capabilities: new Map((metadata.capabilities ?? []).map((capability) => [String(capability.id), capability])),
+    capabilities,
+    capabilitiesOnHome: capabilities.size > 0,
     keyView,
     legacyObservability: !loaded.some((page) =>
       flattenRequirements(page.frontmatter.requirements).some(({ requirement }) => requirement?.interaction),
@@ -1737,6 +1813,7 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     profiles: profiles.map((profile) => ({
       id: profile.id,
       type: profile.type,
+      ...(profile.layout === 'modules' && profile.type === 'EXTENSION' ? { status: profile.status } : {}),
       title: profile.title,
       requires: profile.requires,
       route: pageRoutes.get(profile.introduction),
