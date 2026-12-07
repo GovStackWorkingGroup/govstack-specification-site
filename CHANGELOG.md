@@ -4,6 +4,32 @@ All notable changes to the GovStack specification renderer are recorded here. Th
 
 ## Unreleased
 
+This release renders the Specification Framework as it stands on its `development` branch, after ARCH-ADR-7 was closed: the core and extensions move from `conformance-profiles/` to `modules/`, extensions have a lifecycle status,, functionalities realise capabilities (ARCH-TDR-1), and `terminology.yml` takes the one format set in GovStack Terminologies. The Wallet Building Block 2.0 draft and the Building Block template already use this layout.
+
+### Added
+
+- **Modules (ARCH-ADR-7).**
+  - `toc.yml` accepts a `modules` section: the core first, with the key `core`, then one subsection per extension, with the key `extensions/<id>`. Pages resolve relative to `modules/core/` and `modules/extensions/<id>/`, and each introduction is served at its folder's route.
+  - The folder says whether a module is the core or an extension; `type` is no longer read. An extension's `id`, `status`, `title`, `description`, `requires`, `role` and `reference_architecture` come from the front matter of its introduction.
+  - An extension's page shows its status and whether it can be claimed. The home page's *Modules* table has a status column, and the sidebar badge names an extension's status until it is published.
+  - Functionality pages name their module. The build manifest records each extension's status.
+  - Generation fails when the core is not listed first, a key is neither `core` nor `extensions/<id>`, an extension id is not kebab-case or is `core`, or `toc.yml` has both `modules` and `conformance-profiles`.
+  - Warnings report a functionality whose `conformance` or `extension` disagrees with its folder, an extension `id` other than its folder name, an unknown `status`, a published extension that requires an unpublished one, a `type` field, and an `id` or `status` on the core.
+- **Capabilities (ARCH-TDR-1).** Each capability on the home page lists the functionalities that realise it, and functionality pages link to the capabilities they realise. Warnings report a capability that nothing realises and a functionality in a module that realises none.
+
+- **Publishing the Specification Framework.** `publish/specifications.yml` has a `core_specifications` list next to `building_blocks`. A core specification is built under `<base><id>/` rather than `<base>bb/<id>/`, and the landing page lists it under *Core specifications*. The Specification Framework is listed, from its `development` branch.
+
+### Changed
+
+- `publish/building-blocks.yml` is renamed `publish/specifications.yml`, since it no longer lists only Building Blocks.
+- **Terminology.** `terminology.yml` is read in the format GovStack Terminologies sets in *Structure of a Term entry*, *Machine-readable form*: a `terms` list of `term`, `abbreviation`, `definition`, `urn`, `origin`, `source`, `notes` and `related`.
+  - Notes are numbered *Note 1 to entry*. The line under a term gives its source, marked *modified* when `origin` is `adapted`, a GovStack publication identifier as code, links to its related terms, and its URN when set.
+  - Warnings report an entry without `term`, `definition` or a `urn` key, an unknown `origin`, an adopted or adapted term without `source`, and a related term that is not in the file.
+  - The earlier list of `entry` with `designation`, `description` and `designated_at`, which Document Management 0.6 still uses, renders with a warning that gives the new field names. Other shapes (`entries`, `terminology`, a plain list of terms) are no longer read, and are shown verbatim with a warning.
+- The *Capabilities* heading is left out of the home page when `metadata.yml` declares none.
+- `conformance-profiles` still renders, with a warning that `modules` replaces it.
+- Warnings about conditions say "extension" rather than "extension profile".
+
 ## 0.2.0 - 2026-11-24
 
 This release renders the Specification Framework changes proposed for the Architecture Working Group meeting of 25 November 2026: conformance profiles (ARCH-ADR-7), options and conditional requirements (ARCH-ADR-6) and the removal of the `observability` classifier (ARCH-ADR-8). The Wallet Building Block 2.0 draft is the first specification to use all three. Specifications that still use `requirements/` render as before, with warnings, so that Building Blocks can migrate one at a time.
