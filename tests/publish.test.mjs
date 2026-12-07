@@ -25,47 +25,73 @@ async function fixture(t, entries = [{ id: 'wallet', repository: 'org/bb-wallet'
     await execFileAsync('git', ['-C', repository, 'add', 'README.md']);
     await execFileAsync('git', ['-C', repository, 'commit', '-qm', 'test fixture']);
   }
-  const list = path.join(root, 'building-blocks.yml');
-  await writeFile(list, `building_blocks:\n${entries.map((entry) => `  - id: ${entry.id}\n    title: ${entry.id}\n    repository: ${entry.repository}\n    ref: main`).join('\n')}\n`);
+  const list = path.join(root, 'specifications.yml');
+  const listed = (kind) => entries
+    .filter((entry) => (entry.kind ?? 'building-block') === kind)
+    .map((entry) => `  - id: ${entry.id}\n    title: ${entry.id}\n    repository: ${entry.repository}\n    ref: main`);
+  await writeFile(list, [['core_specifications', 'core'], ['building_blocks', 'building-block']]
+    .filter(([, kind]) => listed(kind).length)
+    .map(([key, kind]) => `${key}:\n${listed(kind).join('\n')}\n`)
+    .join(''));
   return { root, sources, list };
 }
 
-test('the published Building Block list is valid', async () => {
-  const list = await readFile(path.resolve(import.meta.dirname, '../publish/building-blocks.yml'), 'utf8');
+test('the published specification list is valid', async () => {
+  const list = await readFile(path.resolve(import.meta.dirname, '../publish/specifications.yml'), 'utf8');
   const entries = parseList(list);
-  assert.ok(entries.length > 0);
-  assert.ok(entries.some(({ id }) => id === 'wallet'));
+  assert.deepEqual(entries.find(({ id }) => id === 'specification-framework')?.folder, 'specification-framework/');
+  assert.deepEqual(entries.find(({ id }) => id === 'wallet')?.folder, 'bb/wallet/');
 });
 
 test('the Building Block list rejects entries that would publish ambiguously or unsafely', () => {
   const entry = (fields) => `building_blocks:\n  - ${Object.entries({ id: 'wallet', title: 'Wallet', repository: 'org/bb-wallet', ref: 'main', ...fields }).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join('\n    ')}\n`;
-  assert.deepEqual(parseList(entry({})), [{ id: 'wallet', title: 'Wallet', repository: 'org/bb-wallet', ref: 'main', description: '' }]);
-  assert.throws(() => parseList('building_blocks: []\n'), /non-empty list/);
+  assert.deepEqual(parseList(entry({})), [{ id: 'wallet', kind: 'building-block', folder: 'bb/wallet/', title: 'Wallet', repository: 'org/bb-wallet', ref: 'main', description: '' }]);
+  assert.throws(() => parseList('building_blocks: []\n'), /at least one specification/);
+  assert.throws(() => parseList('building_blocks: wallet\n'), /building_blocks must be a list/);
   assert.throws(() => parseList(entry({ id: 'Wallet' })), /kebab-case/);
   assert.throws(() => parseList(entry({ repository: 'https://github.com/org/bb-wallet' })), /owner\/name/);
   assert.throws(() => parseList(entry({ ref: '--upload-pack=x' })), /branch, tag or commit/);
   assert.throws(() => parseList(entry({ ref: 'a..b' })), /branch, tag or commit/);
   const twice = `${entry({})}  - id: wallet\n    title: Again\n    repository: org/other\n    ref: main\n`;
   assert.throws(() => parseList(twice), /listed twice/);
+
+  const core = (id) => `core_specifications:\n  - id: ${id}\n    title: Framework\n    repository: org/specification-framework\n    ref: development\n`;
+  assert.deepEqual(
+    parseList(`${core('specification-framework')}${entry({})}`).map(({ id, kind, folder }) => [id, kind, folder]),
+    [
+      ['specification-framework', 'core', 'specification-framework/'],
+      ['wallet', 'building-block', 'bb/wallet/'],
+    ],
+  );
+  assert.throws(() => parseList(core('bb')), /id bb is the folder of the Building Blocks/);
+  assert.throws(() => parseList(`${core('wallet')}${entry({})}`), /building_blocks\[0\]: id wallet is listed twice/);
 });
 
-test('the landing page links each Building Block under the base and names the built commit', () => {
+test('the landing page links each specification under the base and names the built commit', () => {
   const html = landingHtml(
-    [{ id: 'wallet', title: 'Wallet <2.0>', repository: 'org/bb-wallet', ref: 'feat/v2.0', description: 'Draft.', commit: 'ef465f8442070207e5f3bff4b594641f4fe9a92e' }],
+    [
+      { id: 'specification-framework', kind: 'core', folder: 'specification-framework/', title: 'Specification Framework', repository: 'org/specification-framework', ref: 'development', description: '' },
+      { id: 'wallet', kind: 'building-block', folder: 'bb/wallet/', title: 'Wallet <2.0>', repository: 'org/bb-wallet', ref: 'feat/v2.0', description: 'Draft.', commit: 'ef465f8442070207e5f3bff4b594641f4fe9a92e' },
+    ],
     { base: '/govstack-specification-site/', unofficial: true },
   );
-  assert.match(html, /href="\/govstack-specification-site\/bb\/wallet\/">Wallet &lt;2\.0&gt;<\/a>/);
+  assert.match(html, /<h2>Core specifications<\/h2>\n<ul>\n<li>\n {2}<a class="title" href="\/govstack-specification-site\/specification-framework\/">Specification Framework<\/a>/);
+  assert.match(html, /<h2>Building Blocks<\/h2>\n<ul>\n<li>\n {2}<a class="title" href="\/govstack-specification-site\/bb\/wallet\/">Wallet &lt;2\.0&gt;<\/a>/);
   assert.match(html, /href="https:\/\/github\.com\/org\/bb-wallet\/tree\/ef465f8442070207e5f3bff4b594641f4fe9a92e"/);
   assert.match(html, /<code>feat\/v2\.0 @ ef465f8<\/code>/);
   assert.match(html, /Unofficial preview/);
   assert.match(html, /content="noindex, nofollow"/);
-  assert.doesNotMatch(landingHtml([], { base: '/', unofficial: false }), /Unofficial preview/);
+  const plain = landingHtml([], { base: '/', unofficial: false });
+  assert.doesNotMatch(plain, /Unofficial preview/);
+  assert.doesNotMatch(plain, /<h2>/);
 });
 
 test('the landing page identifies dirty local checkouts without presenting them as clean commits', () => {
   const html = landingHtml(
     [{
       id: 'wallet',
+      kind: 'building-block',
+      folder: 'bb/wallet/',
       title: 'Wallet',
       repository: 'org/bb-wallet',
       ref: 'main',
@@ -115,8 +141,8 @@ test('publishing exposes the full site only after every build and check succeeds
       buildEntry: async ({ entry, output: stagedOutput }) => {
         await assert.rejects(stat(output), { code: 'ENOENT' });
         staged.push(stagedOutput);
-        await mkdir(path.join(stagedOutput, 'bb', entry.id), { recursive: true });
-        await writeFile(path.join(stagedOutput, 'bb', entry.id, 'index.html'), entry.id);
+        await mkdir(path.join(stagedOutput, entry.folder), { recursive: true });
+        await writeFile(path.join(stagedOutput, entry.folder, 'index.html'), entry.id);
         if (entry.id === 'document-management') throw new Error('HTTP check failed');
       },
     }),
@@ -132,8 +158,8 @@ test('publishing exposes the full site only after every build and check succeeds
     sources,
     buildEntry: async ({ entry, output: stagedOutput }) => {
       assert.deepEqual(await readdir(output), []);
-      await mkdir(path.join(stagedOutput, 'bb', entry.id), { recursive: true });
-      await writeFile(path.join(stagedOutput, 'bb', entry.id, 'index.html'), entry.id);
+      await mkdir(path.join(stagedOutput, entry.folder), { recursive: true });
+      await writeFile(path.join(stagedOutput, entry.folder, 'index.html'), entry.id);
     },
   });
   const landing = await readFile(path.join(output, 'index.html'), 'utf8');
@@ -142,6 +168,33 @@ test('publishing exposes the full site only after every build and check succeeds
   assert.match(landing, /\+ uncommitted changes/);
   assert.equal(await readFile(path.join(output, 'bb/wallet/index.html'), 'utf8'), 'wallet');
   assert.equal(await readFile(path.join(output, 'bb/document-management/index.html'), 'utf8'), 'document-management');
+});
+
+test('a core specification is published at its own folder, next to the Building Blocks', async (t) => {
+  const { root, sources, list } = await fixture(t, [
+    { id: 'specification-framework', repository: 'org/specification-framework', kind: 'core' },
+    { id: 'wallet', repository: 'org/bb-wallet' },
+  ]);
+  const output = path.join(root, 'site');
+  const builds = [];
+  await publish({
+    list,
+    output,
+    sources,
+    buildEntry: async ({ entry, output: stagedOutput, base }) => {
+      builds.push([entry.id, entry.folder, base]);
+      await mkdir(path.join(stagedOutput, entry.folder), { recursive: true });
+      await writeFile(path.join(stagedOutput, entry.folder, 'index.html'), entry.id);
+    },
+  });
+  assert.deepEqual(builds, [
+    ['specification-framework', 'specification-framework/', '/'],
+    ['wallet', 'bb/wallet/', '/'],
+  ]);
+  assert.equal(await readFile(path.join(output, 'specification-framework/index.html'), 'utf8'), 'specification-framework');
+  assert.equal(await readFile(path.join(output, 'bb/wallet/index.html'), 'utf8'), 'wallet');
+  const landing = await readFile(path.join(output, 'index.html'), 'utf8');
+  assert.match(landing, /<h2>Core specifications<\/h2>[\s\S]*href="\/specification-framework\/"[\s\S]*<h2>Building Blocks<\/h2>[\s\S]*href="\/bb\/wallet\/"/);
 });
 
 test('remote publishing uses private checkout scratch and preserves existing caller checkouts', async (t) => {
@@ -162,8 +215,8 @@ test('remote publishing uses private checkout scratch and preserves existing cal
       return path.join(sources, 'bb-wallet');
     },
     buildEntry: async ({ entry, output: stagedOutput }) => {
-      await mkdir(path.join(stagedOutput, 'bb', entry.id), { recursive: true });
-      await writeFile(path.join(stagedOutput, 'bb', entry.id, 'index.html'), entry.id);
+      await mkdir(path.join(stagedOutput, entry.folder), { recursive: true });
+      await writeFile(path.join(stagedOutput, entry.folder, 'index.html'), entry.id);
     },
   });
 

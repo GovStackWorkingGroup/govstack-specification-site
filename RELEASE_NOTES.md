@@ -16,7 +16,7 @@ This file says what a developer does when the renderer's version goes up: the st
 
 3. **Update [CHANGELOG.md](CHANGELOG.md).** Move the entries under *Unreleased* to a new `## <x.y.z> - <yyyy-mm-dd>` heading, and leave *Unreleased* empty above it.
 4. **Add a section to this file** for the version, with the actions each kind of user takes, as for 0.2.0 below. Leave out a group that has nothing to do.
-5. **Check the release** against the tests and every published Building Block:
+5. **Check the release** against the tests and every published specification:
 
    ```sh
    npm ci --ignore-scripts
@@ -24,7 +24,7 @@ This file says what a developer does when the renderer's version goes up: the st
    npm run publish -- --output /absolute/path/to/scratch-site --base / --unofficial
    ```
 
-   The publish run fetches each Building Block in `publish/building-blocks.yml` at its ref, then builds and checks it. Read the warnings in each `.generated/framework-*/publication.json`, and note in this file the ones Building Block authors need to act on.
+   The publish run fetches each specification in `publish/specifications.yml` at its ref, then builds and checks it. Read the warnings in each `.generated/framework-*/publication.json`, and note in this file the ones Building Block authors need to act on.
 6. **Commit and tag** on a branch, then merge into `main`:
 
    ```sh

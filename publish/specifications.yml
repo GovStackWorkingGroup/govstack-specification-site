@@ -1,0 +1,38 @@
+# Specifications published to GitHub Pages by .github/workflows/pages.yml.
+#
+# core_specifications lists GovStack core specifications, such as the Specification
+# Framework. Each is served at
+#   https://<owner>.github.io/<repository>/<id>/
+# building_blocks lists Building Block specifications. Each is served at
+#   https://<owner>.github.io/<repository>/bb/<id>/
+#
+# Every entry has:
+#   id:          folder name; lowercase kebab-case, unique across both lists, never reused.
+#                A core specification cannot use bb, which holds the Building Blocks
+#   title:       name on the landing page
+#   repository:  GitHub owner/name of the specification source
+#   ref:         branch, tag or full commit to build; a commit makes the build reproducible
+#   description: optional line under the title on the landing page
+#
+# A specification that fails its build or checks stops the whole deploy, so that
+# the published site never mixes checked and unchecked specifications.
+
+core_specifications:
+  - id: specification-framework
+    title: Specification Framework
+    repository: GovStackWorkingGroup/specification-framework
+    ref: development
+    description: How GovStack specifications and their requirements are written.
+
+building_blocks:
+  - id: wallet
+    title: Wallet
+    repository: GovStackWorkingGroup/bb-wallet
+    ref: feat/v2.0
+    description: Draft 2.0, organised into a core and extensions.
+
+  - id: document-management
+    title: Document Management
+    repository: GovStackWorkingGroup/bb-file-management
+    ref: v0.6
+    description: Test draft, not yet migrated to a core and extensions.

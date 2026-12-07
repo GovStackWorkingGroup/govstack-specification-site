@@ -99,24 +99,21 @@ works as follows:
 npm run check -- --profile api-guide --source /absolute/path/to/api-design-guide --base /api-guide/ --output /absolute/path/to/scratch-output
 ```
 
-All previews bind to loopback. `npm run publish` builds several specifications into one site; see [Publishing several Building Blocks](#publishing-several-building-blocks).
+All previews bind to loopback. `npm run publish` builds several specifications into one site; see [Publishing several specifications](#publishing-several-specifications).
 `dev` generates source content once; regenerate after editing the authoritative
 input. Use a static build plus `preview` to verify the Pagefind search index.
 
-## Publishing several Building Blocks
+## Publishing several specifications
 
-[`publish/building-blocks.yml`](publish/building-blocks.yml) lists the Building Blocks to publish, each with an `id`, `title`, `repository` (`owner/name` on GitHub), `ref` (branch, tag or commit) and an optional `description`. `npm run publish` builds them into one static site:
+[`publish/specifications.yml`](publish/specifications.yml) lists the specifications to publish in two lists: `core_specifications`, such as the Specification Framework, and `building_blocks`. Each entry has an `id`, `title`, `repository` (`owner/name` on GitHub), `ref` (branch, tag or commit) and an optional `description`. An `id` is unique across both lists, and a core specification cannot use `bb`. `npm run publish` builds them into one static site:
 
 ```text
-<output>/index.html     landing page listing the Building Blocks and the commit each was built from
-<output>/bb/<id>/       one specification site per Building Block, built with the base <base>bb/<id>/
+<output>/index.html     landing page listing the specifications and the commit each was built from
+<output>/<id>/          one site per core specification, built with the base <base><id>/
+<output>/bb/<id>/       one site per Building Block, built with the base <base>bb/<id>/
 ```
 
-Use a new or empty output directory. The publisher builds and checks every
-Building Block in a staging directory and moves the complete site into the
-output directory after all checks pass. Root paths in a specification resolve
-under its own `bb/<id>/` folder. The landing page identifies local checkouts and
-marks any uncommitted changes when you build with `--sources`.
+Use a new or empty output directory. The publisher builds and checks every specification in a staging directory, as in `build` and `test-served`, and moves the complete site into the output directory after all checks pass. Any failure stops the run. Root paths in a specification resolve under its own folder. The landing page identifies local checkouts and marks any uncommitted changes when you build with `--sources`.
 
 ```sh
 # Fetch each source at its ref, as CI does
@@ -126,15 +123,7 @@ npm run publish -- --sources .. --output /absolute/path/to/site --base /
 python3 -m http.server 4336 --directory /absolute/path/to/site
 ```
 
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml) tests and builds
-the combined site on pull requests, pushes to `main`, and manual runs. To enable
-deployments from `main` and the daily run at 04:17 UTC, set the repository
-variable `PUBLISH_PAGES` to `true` and select **GitHub Actions** in **Settings →
-Pages → Source**. The unofficial site is at
-`https://<owner>.github.io/<repository>/bb/<id>/`. The base is `/<repository>/`,
-or `/` for a `<owner>.github.io` repository. To publish a Building Block change
-before the next daily run, start the workflow on `main` from the Actions tab.
-Every repository in the publication list must be public.
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) tests and builds the combined site on pull requests, pushes to `main`, and manual runs. To enable deployments from `main` and the daily run at 04:17 UTC, set the repository variable `PUBLISH_PAGES` to `true` and select **GitHub Actions** in **Settings → Pages → Source**. The unofficial site has each core specification at `https://<owner>.github.io/<repository>/<id>/` and each Building Block at `https://<owner>.github.io/<repository>/bb/<id>/`. The base is `/<repository>/`, or `/` for a `<owner>.github.io` repository. Specification repositories do not trigger the workflow: to publish a change before the next daily run, start the workflow on `main` from the Actions tab. To add a specification, add it to the list. Every repository in the list must be public.
 
 ## Unofficial deployments
 

@@ -1,11 +1,12 @@
 name: Publish specifications to GitHub Pages
-# Builds every Building Block in publish/building-blocks.yml with this renderer and
-# deploys them as one site: <pages root>/bb/<id>/, with a landing page at the root.
+# Builds every specification in publish/specifications.yml with this renderer and
+# deploys them as one site: <pages root>/<id>/ for core specifications and
+# <pages root>/bb/<id>/ for Building Blocks, with a landing page at the root.
 # Every build runs the renderer's built-output and HTTP checks; one failure stops
 # the deploy, so the published site keeps its previous version.
 # Deploying is opt-in: set the repository variable PUBLISH_PAGES to true. Without it,
 # pushes, pull requests, and manual runs still build and check, and the daily run is skipped.
-# It is not triggered by the Building Block repositories: a change there reaches the site at the
+# It is not triggered by the specification repositories: a change there reaches the site at the
 # next daily run, or sooner by running this workflow by hand (Actions → Run workflow).
 on:
   push:
@@ -34,7 +35,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Test the renderer
         run: npm test
-      - name: Build and check every Building Block
+      - name: Build and check every specification
         env:
           REPOSITORY_NAME: ${{ github.event.repository.name }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}

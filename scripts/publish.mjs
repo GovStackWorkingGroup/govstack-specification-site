@@ -1,10 +1,11 @@
-// Builds every Building Block in publish/building-blocks.yml into one static site:
+// Builds every specification in publish/specifications.yml into one static site:
 //
-//   <output>/index.html          landing page listing the Building Blocks
-//   <output>/bb/<id>/            one specification site per Building Block
+//   <output>/index.html          landing page listing the specifications
+//   <output>/<id>/               one site per core specification, such as the Specification Framework
+//   <output>/bb/<id>/            one site per Building Block
 //
-// Each specification is built and checked by scripts/site.mjs with the base
-// <base>bb/<id>/, so its pages and assets resolve only inside its own folder.
+// Each specification is built and checked by scripts/site.mjs with the base of its
+// own folder, so its pages and assets resolve only inside it.
 // The same command runs locally and in .github/workflows/pages.yml.
 
 import { execFile, spawn } from 'node:child_process';
@@ -17,30 +18,44 @@ import YAML from 'yaml';
 
 const execFileAsync = promisify(execFile);
 const rendererRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DEFAULT_LIST = path.join(rendererRoot, 'publish/building-blocks.yml');
+const DEFAULT_LIST = path.join(rendererRoot, 'publish/specifications.yml');
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const REF = /^[A-Za-z0-9._/-]+$/;
 
-export function parseList(text, name = 'building-blocks.yml') {
-  const entries = YAML.parse(text)?.building_blocks;
-  if (!Array.isArray(entries) || !entries.length) throw new Error(`${name}: building_blocks must be a non-empty list`);
+// The two lists of specifications.yml, in the order they are published and listed.
+// Core specifications are served at <id>/, Building Blocks under bb/<id>/.
+const KINDS = [
+  { key: 'core_specifications', kind: 'core', folder: (id) => `${id}/` },
+  { key: 'building_blocks', kind: 'building-block', folder: (id) => `bb/${id}/` },
+];
+
+export function parseList(text, name = 'specifications.yml') {
+  const data = YAML.parse(text) ?? {};
   const seen = new Set();
-  return entries.map((entry, index) => {
-    const where = `${name}: building_blocks[${index}]`;
-    if (!entry || typeof entry !== 'object') throw new Error(`${where} must be a mapping`);
-    const { id, title, repository, ref, description = '' } = entry;
-    if (typeof id !== 'string' || !ID.test(id)) throw new Error(`${where}: id must be lowercase kebab-case`);
-    if (seen.has(id)) throw new Error(`${where}: id ${id} is listed twice`);
-    seen.add(id);
-    if (typeof title !== 'string' || !title.trim()) throw new Error(`${where}: title is required`);
-    if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw new Error(`${where}: repository must be owner/name`);
-    if (typeof ref !== 'string' || !REF.test(ref) || ref.startsWith('-') || ref.includes('..')) {
-      throw new Error(`${where}: ref must be a branch, tag or commit`);
-    }
-    if (typeof description !== 'string') throw new Error(`${where}: description must be text`);
-    return { id, title: title.trim(), repository, ref, description: description.trim() };
-  });
+  const all = [];
+  for (const { key, kind, folder } of KINDS) {
+    const entries = data[key] ?? [];
+    if (!Array.isArray(entries)) throw new Error(`${name}: ${key} must be a list`);
+    entries.forEach((entry, index) => {
+      const where = `${name}: ${key}[${index}]`;
+      if (!entry || typeof entry !== 'object') throw new Error(`${where} must be a mapping`);
+      const { id, title, repository, ref, description = '' } = entry;
+      if (typeof id !== 'string' || !ID.test(id)) throw new Error(`${where}: id must be lowercase kebab-case`);
+      if (kind === 'core' && id === 'bb') throw new Error(`${where}: id bb is the folder of the Building Blocks`);
+      if (seen.has(id)) throw new Error(`${where}: id ${id} is listed twice`);
+      seen.add(id);
+      if (typeof title !== 'string' || !title.trim()) throw new Error(`${where}: title is required`);
+      if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw new Error(`${where}: repository must be owner/name`);
+      if (typeof ref !== 'string' || !REF.test(ref) || ref.startsWith('-') || ref.includes('..')) {
+        throw new Error(`${where}: ref must be a branch, tag or commit`);
+      }
+      if (typeof description !== 'string') throw new Error(`${where}: description must be text`);
+      all.push({ id, kind, folder: folder(id), title: title.trim(), repository, ref, description: description.trim() });
+    });
+  }
+  if (!all.length) throw new Error(`${name}: list at least one specification under ${KINDS.map(({ key }) => key).join(' or ')}`);
+  return all;
 }
 
 function normalizeBase(base) {
@@ -90,20 +105,31 @@ function htmlEscape(value) {
     .replaceAll("'", '&#39;');
 }
 
+const SECTIONS = [
+  { kind: 'core', heading: 'Core specifications' },
+  { kind: 'building-block', heading: 'Building Blocks' },
+];
+
 export function landingHtml(entries, { base, unofficial }) {
-  const items = entries
-    .map((entry) => {
-      const source = `https://github.com/${entry.repository}/tree/${entry.commit ?? entry.ref}`;
-      const built = entry.local
-        ? `${entry.commit.slice(0, 7)}${entry.dirty ? ' + uncommitted changes' : ''}`
-        : entry.commit ? `${entry.ref} @ ${entry.commit.slice(0, 7)}` : entry.ref;
-      const sourceKind = entry.local ? 'Built from local checkout of' : 'Built from';
-      return `<li>
-  <a class="title" href="${htmlEscape(`${base}bb/${entry.id}/`)}">${htmlEscape(entry.title)}</a>
+  const item = (entry) => {
+    const source = `https://github.com/${entry.repository}/tree/${entry.commit ?? entry.ref}`;
+    const built = entry.local
+      ? `${entry.commit.slice(0, 7)}${entry.dirty ? ' + uncommitted changes' : ''}`
+      : entry.commit ? `${entry.ref} @ ${entry.commit.slice(0, 7)}` : entry.ref;
+    const sourceKind = entry.local ? 'Built from local checkout of' : 'Built from';
+    return `<li>
+  <a class="title" href="${htmlEscape(`${base}${entry.folder}`)}">${htmlEscape(entry.title)}</a>
   ${entry.description ? `<p>${htmlEscape(entry.description)}</p>` : ''}
   <p class="source">${sourceKind} <a href="${htmlEscape(source)}">${htmlEscape(entry.repository)}</a> <code>${htmlEscape(built)}</code></p>
 </li>`;
-    })
+  };
+  const sections = SECTIONS
+    .map(({ kind, heading }) => ({ heading, items: entries.filter((entry) => entry.kind === kind) }))
+    .filter(({ items }) => items.length)
+    .map(({ heading, items }) => `<h2>${htmlEscape(heading)}</h2>
+<ul>
+${items.map(item).join('\n')}
+</ul>`)
     .join('\n');
   return `<!doctype html>
 <html lang="en">
@@ -120,6 +146,7 @@ export function landingHtml(entries, { base, unofficial }) {
   body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
   main { max-width: 46rem; margin: 0 auto; padding: 2.5rem 1rem 4rem; }
   h1 { margin: 0 0 0.5rem; color: var(--navy); font-size: 2.25rem; line-height: 1.2; }
+  h2 { margin: 2rem 0 0.75rem; color: var(--navy); font-size: 1.25rem; line-height: 1.3; }
   .lead { margin: 0 0 2rem; color: var(--muted); }
   .banner { margin: 0 0 2rem; padding: 0.75rem 1rem; border: 1px solid var(--warn-border); border-radius: 0.45rem; background: var(--warn); font-size: 0.875rem; }
   ul { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
@@ -135,10 +162,8 @@ export function landingHtml(entries, { base, unofficial }) {
 <main>
 ${unofficial ? '<p class="banner"><strong>Unofficial preview.</strong> These pages are built outside the GovStack publication process. The official specifications are at <a href="https://specs.govstack.global/">specs.govstack.global</a>.</p>' : ''}
 <h1>GovStack specifications</h1>
-<p class="lead">Building Block specifications rendered from their source repositories.</p>
-<ul>
-${items}
-</ul>
+<p class="lead">GovStack specifications rendered from their source repositories.</p>
+${sections}
 </main>
 </body>
 </html>
@@ -157,13 +182,13 @@ async function outputState(outputRoot) {
   }
 }
 
-async function buildBuildingBlock({ entry, source, output, base, unofficial }) {
+async function buildSpecification({ entry, source, output, base, unofficial }) {
   const site = path.join(rendererRoot, 'scripts/site.mjs');
   const options = [
     '--profile', 'framework',
     '--source', await realpath(source),
-    '--base', `${base}bb/${entry.id}/`,
-    '--output', path.join(output, 'bb', entry.id),
+    '--base', `${base}${entry.folder}`,
+    '--output', path.join(output, entry.folder),
     ...(unofficial ? ['--unofficial'] : []),
   ];
   await run(process.execPath, [site, 'build', ...options], { cwd: rendererRoot });
@@ -177,7 +202,7 @@ export async function publish({
   unofficial = false,
   sources,
   checkouts,
-  buildEntry = buildBuildingBlock,
+  buildEntry = buildSpecification,
   checkoutEntry = checkout,
 }) {
   if (!output) throw new Error('--output is required');
@@ -226,7 +251,7 @@ export async function publish({
     if (!published) await rm(staging, { recursive: true, force: true });
     if (checkoutRun) await rm(checkoutRun, { recursive: true, force: true });
   }
-  console.log(`\nPublished ${entries.length} Building Blocks to ${outputRoot}`);
+  console.log(`\nPublished ${entries.length} specifications to ${outputRoot}`);
   return entries;
 }
 
