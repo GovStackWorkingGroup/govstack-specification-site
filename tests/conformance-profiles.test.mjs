@@ -65,8 +65,15 @@ versions:
   - term: Example Term
     abbreviation: ET
     definition: A term used in examples.
+    urn:
+    origin: adapted
     source: ISO 1234, 3.1
-    notes: [A note to entry.]
+    notes: [A note to entry., How the definition was modified.]
+    related: [Other Term]
+  - term: Other Term
+    definition: another term
+    urn: govstack:term:other
+    source: govstack:spec
 `,
     'introduction/references.yml': `- title: Example Standard
   url: https://example.invalid/standard
@@ -411,13 +418,58 @@ test('terminology.yml and references.yml render as pages without legacy redirect
   assert.match(terminology, /^title: Terminology$/m);
   assert.match(terminology, /^## Example Term \(ET\)$/m);
   assert.match(terminology, /A term used in examples\./);
-  assert.match(terminology, /\*Note:\* A note to entry\./);
-  assert.match(terminology, /Source: ISO 1234, 3\.1/);
+  assert.match(terminology, /\*Note 1 to entry:\* A note to entry\./);
+  assert.match(terminology, /\*Note 2 to entry:\* How the definition was modified\./);
+  assert.match(terminology, /<p class="term-source">Source: ISO 1234, 3\.1, modified · Related: <a href="#other-term">Other Term<\/a><\/p>/);
+  assert.match(terminology, /<p class="term-source">Source: <code>govstack:spec<\/code> · URN: <code>govstack:term:other<\/code><\/p>/);
+  assert.equal(manifest.warnings.some((warning) => warning.startsWith('introduction/terminology.yml')), false, manifest.warnings.join('\n'));
   assert.ok(manifest.pages.find(({ source }) => source === 'introduction/terminology.yml').anchors.some(({ id }) => id === 'example-term-et'));
   const references = await page(siteRoot, 'introduction/references');
   assert.match(references, /- \[Example Standard\]\(<https:\/\/example\.invalid\/standard>\) \(2026\)/);
   assert.equal(manifest.redirects.some(({ legacy }) => legacy.endsWith('.yml')), false);
   await assert.rejects(access(path.join(siteRoot, 'public/introduction/terminology.yml')));
+});
+
+test('terminology entries are checked, and the earlier entry format renders with a warning', async () => {
+  const current = await fixture({
+    files: {
+      'introduction/terminology.yml': `terms:
+  - term: Adopted Term
+    definition: a term taken as written
+    origin: adopted
+  - term: Odd Term
+    definition: a term of unknown origin
+    urn:
+    origin: invented
+    related: [Missing Term]
+`,
+    },
+  });
+  const manifest = await generateSite({ ...current, base: '/' });
+  for (const expected of [
+    'introduction/terminology.yml: Adopted Term has no urn; add it, left empty until term identifiers are defined',
+    'introduction/terminology.yml: Adopted Term is adopted and names no source',
+    'introduction/terminology.yml: Odd Term has origin invented; it is one of adopted, adapted, govstack',
+    'introduction/terminology.yml: Odd Term is related to Missing Term, which is not a term of this file',
+  ]) {
+    assert.ok(manifest.warnings.includes(expected), `missing warning: ${expected}\n${manifest.warnings.join('\n')}`);
+  }
+
+  const legacy = await fixture({
+    files: {
+      'introduction/terminology.yml': `- entry:
+    designation: requirement
+    description: a machine-readable provision
+    designated_at: govstack:spec
+    urn: govstack:term:n
+`,
+    },
+  });
+  const legacyManifest = await generateSite({ ...legacy, base: '/' });
+  const terminology = await page(legacy.siteRoot, 'introduction/terminology');
+  assert.match(terminology, /^## requirement$/m);
+  assert.match(terminology, /<p class="term-source">Source: <code>govstack:spec<\/code> · URN: <code>govstack:term:n<\/code><\/p>/);
+  assert.ok(legacyManifest.warnings.some((warning) => warning.startsWith('introduction/terminology.yml: entry with designation, description and designated_at is the earlier format')));
 });
 
 test('a specification without conformance profiles keeps its legacy layout', async () => {

@@ -8,6 +8,7 @@
 
 import path from 'node:path';
 
+import GithubSlugger from 'github-slugger';
 import YAML from 'yaml';
 
 // The core and extensions live under modules/ (ARCH-ADR-7, as closed). Earlier drafts
@@ -488,21 +489,69 @@ function yamlText(value) {
   return String(value).trim();
 }
 
-function terminologyEntries(data) {
-  const list = Array.isArray(data) ? data : data?.terms ?? data?.entries ?? data?.terminology;
-  if (!Array.isArray(list)) return undefined;
-  return list.map((item) => {
-    const entry = item?.entry ?? item ?? {};
-    return {
-      term: yamlText(entry.term ?? entry.designation),
-      abbreviation: yamlText(entry.abbreviation),
-      definition: yamlText(entry.definition ?? entry.description),
-      source: yamlText(entry.source ?? entry.designated_at),
-      origin: yamlText(entry.origin),
-      notes: asList(entry.notes ?? entry.note).map(yamlText).filter(Boolean),
-      related: asList(entry.related).map(yamlText).filter(Boolean),
+const TERM_ORIGINS = ['adopted', 'adapted', 'govstack'];
+
+// The entries of terminology.yml, in the format of GovStack Terminologies, Structure of
+// a Term entry, Machine-readable form: a terms list of term, abbreviation, definition,
+// urn, origin, source, notes and related. The earlier list of entry with designation,
+// description and designated_at still renders, with a warning, until each publication
+// has moved.
+function terminologyEntries(data, sourceName, warnings) {
+  let list;
+  if (Array.isArray(data?.terms)) {
+    list = data.terms.map((item) => ({ item: item ?? {}, legacy: false }));
+  } else if (Array.isArray(data) && data.length && data.every((item) => item?.entry && typeof item.entry === 'object')) {
+    warnings.push(`${sourceName}: entry with designation, description and designated_at is the earlier format; write a terms list, with term, definition and source in their place, and an empty urn`);
+    list = data.map(({ entry }) => ({
+      item: { ...entry, term: entry.designation, definition: entry.description, source: entry.designated_at },
+      legacy: true,
+    }));
+  } else {
+    warnings.push(`${sourceName}: is not a terms list, and is shown as written`);
+    return undefined;
+  }
+  return list.map(({ item, legacy }, index) => {
+    const entry = {
+      term: yamlText(item.term),
+      abbreviation: yamlText(item.abbreviation),
+      definition: yamlText(item.definition),
+      urn: yamlText(item.urn),
+      origin: yamlText(item.origin) || 'govstack',
+      source: yamlText(item.source),
+      notes: asList(item.notes).map(yamlText).filter(Boolean),
+      related: asList(item.related).map(yamlText).filter(Boolean),
     };
+    const name = entry.term || `entry ${index + 1}`;
+    if (!entry.term) warnings.push(`${sourceName}: entry ${index + 1} has no term`);
+    if (!entry.definition) warnings.push(`${sourceName}: ${name} has no definition`);
+    if (!legacy && !Object.hasOwn(item, 'urn')) warnings.push(`${sourceName}: ${name} has no urn; add it, left empty until term identifiers are defined`);
+    if (!TERM_ORIGINS.includes(entry.origin)) {
+      warnings.push(`${sourceName}: ${name} has origin ${entry.origin}; it is one of ${TERM_ORIGINS.join(', ')}`);
+    } else if (entry.origin !== 'govstack' && !entry.source) {
+      warnings.push(`${sourceName}: ${name} is ${entry.origin} and names no source`);
+    }
+    return entry;
   });
+}
+
+function termFacts(entry, termAnchors, sourceName, warnings) {
+  const escape = (value) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+  const code = (value) => `<code>${escape(value)}</code>`;
+  const facts = [];
+  if (entry.source) {
+    const source = /^govstack:/.test(entry.source) ? code(entry.source) : escape(entry.source);
+    facts.push(`Source: ${source}${entry.origin === 'adapted' ? ', modified' : ''}`);
+  }
+  if (entry.related.length) {
+    const related = entry.related.map((term) => {
+      if (termAnchors.has(term)) return `<a href="#${termAnchors.get(term)}">${escape(term)}</a>`;
+      warnings.push(`${sourceName}: ${entry.term} is related to ${term}, which is not a term of this file`);
+      return escape(term);
+    });
+    facts.push(`Related: ${related.join(', ')}`);
+  }
+  if (entry.urn) facts.push(`URN: ${code(entry.urn)}`);
+  return facts;
 }
 
 function referenceEntry(item) {
@@ -542,24 +591,27 @@ function markdownLinkText(value) {
 // Renders terminology.yml and references.yml as Markdown, so that they go through
 // the same heading, anchor and link handling as every other page. Any other YAML
 // page is shown verbatim, so that nothing it says is lost or reinterpreted.
-export function yamlPage(sourceName, text) {
+export function yamlPage(sourceName, text, warnings = []) {
   const base = path.posix.basename(sourceName).replace(/\.ya?ml$/, '');
   const data = YAML.parse(text);
   if (base === 'terminology') {
-    const entries = terminologyEntries(data);
+    const entries = terminologyEntries(data, sourceName, warnings)?.filter((entry) => entry.term);
     if (entries) {
+      const slugger = new GithubSlugger();
+      const headings = entries.map((entry) => (entry.abbreviation ? `${entry.term} (${entry.abbreviation})` : entry.term));
+      const termAnchors = new Map();
+      entries.forEach((entry, index) => {
+        const anchor = slugger.slug(headings[index]);
+        if (!termAnchors.has(entry.term)) termAnchors.set(entry.term, anchor);
+      });
       const body = entries
-        .filter((entry) => entry.term)
-        .map((entry) => {
-          const heading = entry.abbreviation ? `${entry.term} (${entry.abbreviation})` : entry.term;
-          const lines = [`## ${heading}`, '', entry.definition || '*No definition.*'];
-          for (const note of entry.notes) lines.push('', `*Note:* ${note}`);
-          const facts = [
-            entry.source ? `Source: ${entry.source}` : '',
-            entry.origin ? `Origin: ${entry.origin}` : '',
-            entry.related.length ? `Related: ${entry.related.join(', ')}` : '',
-          ].filter(Boolean);
-          if (facts.length) lines.push('', `<p class="term-source">${facts.map((fact) => fact.replaceAll('&', '&amp;').replaceAll('<', '&lt;')).join(' · ')}</p>`);
+        .map((entry, index) => {
+          const lines = [`## ${headings[index]}`, '', entry.definition || '*No definition.*'];
+          entry.notes.forEach((note, noteIndex) => {
+            lines.push('', `*Note ${noteIndex + 1} to entry:* ${note}`);
+          });
+          const facts = termFacts(entry, termAnchors, sourceName, warnings);
+          if (facts.length) lines.push('', `<p class="term-source">${facts.join(' · ')}</p>`);
           return lines.join('\n');
         })
         .join('\n\n');

@@ -1583,7 +1583,7 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     const sourceBuffer = await readFile(path.join(absoluteSourceRoot, sourceName));
     snapshots.set(sourceName, sourceBuffer);
     // terminology.yml and references.yml are rendered from their data; the source bytes stay in the digest.
-    const yaml = /\.ya?ml$/i.test(sourceName) ? yamlPage(sourceName, sourceBuffer.toString('utf8')) : undefined;
+    const yaml = /\.ya?ml$/i.test(sourceName) ? yamlPage(sourceName, sourceBuffer.toString('utf8'), warnings) : undefined;
     const normalized = normalizeDuplicateAnchors(yaml ? yaml.markdown : sourceBuffer.toString('utf8'), sourceName);
     warnings.push(...normalized.warnings);
     const source = normalized.source;

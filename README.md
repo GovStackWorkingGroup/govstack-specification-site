@@ -32,7 +32,9 @@ A local link or image path that starts with `/` resolves against the specificati
 
 A published page can link to an unlisted Markdown decision record under `ADR/`. The renderer adds the record to Resources at `resources/adr/` and follows its links to other decision records. Unlinked records stay outside the publication. Other Markdown pages must appear in `toc.yml`.
 
-`toc.yml` entries ending in `/` publish that folder's files with a download index, relative to their section. The build fails if the folder is missing. `terminology.yml` (`terms` with `term`/`definition`, or `entry` with `designation`/`description`) renders with one heading per term. `references.yml` supports both lists of citations and citations grouped by subject. Other YAML pages display their source.
+`toc.yml` entries ending in `/` publish that folder's files with a download index, relative to their section. The build fails if the folder is missing. `terminology.yml` and `references.yml` render as pages. `references.yml` supports both lists of citations and citations grouped by subject. Other YAML pages display their source.
+
+`terminology.yml` follows GovStack Terminologies, *Structure of a Term entry*, *Machine-readable form*: a `terms` list, each entry with `term`, `definition` and `urn`, and optionally `abbreviation`, `origin` (`adopted`, `adapted` or `govstack`, the default), `source`, `notes` and `related`. Each term gets a heading, its notes are numbered *Note 1 to entry*, and a line under it gives the source (marked *modified* when adapted), links to the related terms and the URN, when set. Warnings report an entry without `term`, `definition` or a `urn` key, an unknown `origin`, an adopted or adapted term without `source`, and a related term that is not in the file. The earlier list of `entry` with `designation`, `description` and `designated_at` renders with a warning that gives the new field names; a file in neither format displays its source, with a warning.
 
 The root `.gitbook.yaml` can map former URLs to published pages, anchors, and
 support files. A page mapping from a directory-style URL emits a directory and an
