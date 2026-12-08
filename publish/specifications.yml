@@ -34,5 +34,5 @@ building_blocks:
   - id: document-management
     title: Document Management
     repository: GovStackWorkingGroup/bb-file-management
-    ref: v0.6
-    description: Test draft, not yet migrated to a core and extensions.
+    ref: v0.7-core-extension-maturity_1
+    description: Draft 0.7, maturity 1 (no api desc)
