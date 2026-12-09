@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import test from 'node:test';
 
 import { generateSite } from '../adapters/framework.mjs';
-import { parseToc } from '../adapters/framework-model.mjs';
+import { parseToc, yamlPage } from '../adapters/framework-model.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -428,6 +428,16 @@ test('terminology.yml and references.yml render as pages without legacy redirect
   assert.match(references, /- \[Example Standard\]\(<https:\/\/example\.invalid\/standard>\) \(2026\)/);
   assert.equal(manifest.redirects.some(({ legacy }) => legacy.endsWith('.yml')), false);
   await assert.rejects(access(path.join(siteRoot, 'public/introduction/terminology.yml')));
+});
+
+test('terminology source URLs open in a new tab without interpreting other source text as HTML', () => {
+  const { markdown } = yamlPage('terminology.yml', `terms:
+  - term: Credential
+    definition: A credential.
+    urn:
+    source: 'ID Common Terminology. https://identity.govstack.global/terms#credential, <unsafe>'
+`);
+  assert.match(markdown, /Source: ID Common Terminology\. <a href="https:\/\/identity\.govstack\.global\/terms#credential" target="_blank" rel="noopener noreferrer">https:\/\/identity\.govstack\.global\/terms#credential<\/a>, &lt;unsafe>/);
 });
 
 test('terminology entries are checked, and the earlier entry format renders with a warning', async () => {
