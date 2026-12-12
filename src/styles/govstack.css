@@ -218,6 +218,9 @@ main h1 {
 .sl-markdown-content th { font-size: 0.8125rem; font-weight: 600; color: var(--sl-color-white); background: var(--sl-color-gray-6); }
 .sl-markdown-content th,
 .sl-markdown-content td { padding: 0.65rem 0.75rem; border-color: var(--sl-color-gray-5); vertical-align: top; }
+/* Keep label columns such as Class and Field readable when adjacent values are long. */
+.sl-markdown-content table th:first-child,
+.sl-markdown-content table td:first-child { min-width: 11rem; }
 .starlight-aside { border-radius: 0.35rem; font-size: 0.9375rem; }
 .starlight-aside__title { font-size: 0.875rem; }
 .right-sidebar { border-inline-start: 0; }
