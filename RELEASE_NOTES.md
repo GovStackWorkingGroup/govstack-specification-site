@@ -39,6 +39,78 @@ This file says what a developer does when the renderer's version goes up: the st
 
 ***
 
+## Version 0.3.0
+
+*Version date: 17 December 2026*
+
+### Overview
+
+The renderer now renders the Specification Framework as it stands on its `development` branch, after ARCH-ADR-7 was closed:
+
+- the core and extensions move from `conformance-profiles/` to `modules/`, and extensions have a lifecycle status (ARCH-ADR-7);
+- functionalities realise capabilities (ARCH-TDR-1);
+- `terminology.yml` takes the one format set in GovStack Terminologies.
+
+The Specification Framework itself is now published next to the Building Blocks, and the combined site can be published as an official GovStack beta at https://beta.specs.govstack.global/. Sources that still use `conformance-profiles/` render as before, with warnings, so nothing has to migrate at once.
+
+### Renderer maintainers
+
+- Run `npm ci --ignore-scripts` after pulling. Only the version in the lockfile changed.
+- `publish/building-blocks.yml` is now `publish/specifications.yml`, with a `core_specifications` list next to `building_blocks`.
+- A build is official (the default), `--unofficial` or `--beta`. The banner, preview label and crawler policy follow from `publication.unofficial` and `publication.beta`, and `check-built` and `test-served` check each mode's markers.
+
+### Building Block authors
+
+Migrating is optional in this version, but the warnings tell you what to change. To move a specification to the new layout:
+
+1. **Modules.**
+   - Move `conformance-profiles/<profile-id>/` to `modules/core/` for the core, and to `modules/extensions/<id>/` for each extension. The extension's folder name is its permanent id, in kebab-case, and cannot be `core`.
+   - In each introduction's front matter, remove `type`: the folder now says whether a module is the core or an extension. The core keeps `title` and `description`, with no `id` or `status`. An extension declares `id`, `status` (`DRAFT` when missing), `title`, `description`, `requires`, and optionally `role` and `reference_architecture`.
+2. **toc.yml.** Replace the `conformance-profiles` section with `modules`. List the core first, with the key `core`, then one subsection per extension with the key `extensions/<id>`, each with `introduction.md` first:
+
+   ```yaml
+   modules:
+     - core:
+         - introduction.md
+         - functionalities/functionality-a.md
+     - extensions/extension-b:
+         - introduction.md
+         - functionalities/functionality-b.md
+   ```
+
+   A `toc.yml` with both `modules` and `conformance-profiles` fails to build.
+3. **Capabilities.** In each functionality's front matter, list in `realises` the ids of the capabilities it realises, as declared in `metadata.yml`. The home page then lists the functionalities under each capability. The warnings name a capability that nothing realises, a functionality that realises none, and an id that is not a capability in `metadata.yml`.
+4. **Terminology.** Rewrite `terminology.yml` as a `terms` list in the format of GovStack Terminologies: each entry has `term`, `definition` and `urn`, and optionally `abbreviation`, `origin` (`adopted`, `adapted` or `govstack`), `source`, `notes` and `related`. The earlier `entry` list with `designation`, `description` and `designated_at` still renders, with a warning that gives the new field names. Other shapes (`entries`, `terminology`, a plain list of terms) now display their source with a warning.
+
+After building, read `warnings` in `.generated/framework-*/publication.json`. It names each source line to correct.
+
+The release was checked against every specification in `publish/specifications.yml`. All build and pass their checks; these warnings need action from their authors:
+
+- **Specification Framework** (`development`): none.
+- **Wallet** (`feat/v2.0`): 34 terms in `terminology.yml` have no `urn` key (add it, empty until term identifiers are defined), and 4 have no `definition`. `ADR/WALLET-TDR-2026-10-3.md` is not listed in `toc.yml`; it is published under *Resources* because `README.md` links to it.
+- **Document Management** (`v0.6`): `terminology.yml` uses the earlier `entry` format. 15 requirements still declare `observability`, and 4 declare an `observability` that disagrees with their `interaction`.
+
+### Renderer consumers
+
+These steps apply to CI that pins the renderer or uses `action.yml`:
+
+- **Pin the new commit.** Set `GOVSTACK_SITE_RENDERER_REF` to the full commit of the 0.3.0 release. The action's inputs are unchanged, and its builds stay unofficial previews.
+- **Update anything that reads the build manifest (`publication.json`):** it records each extension's status and has a `beta` field next to `unofficial`.
+
+### Pages publishers
+
+- **The list moved.** Specifications are listed in `publish/specifications.yml`. Building Blocks go under `building_blocks`; core specifications, such as the Specification Framework, go under `core_specifications` and are published at `<base><id>/` instead of `<base>bb/<id>/`.
+- **Official beta on a custom domain.** To publish at https://beta.specs.govstack.global/:
+  1. Point a DNS `CNAME` record for the domain at `<owner>.github.io`. For GovStack this is already done.
+  2. In **Settings → Pages**, set **Source** to **GitHub Actions**, enter the domain under **Custom domain**, and turn on **Enforce HTTPS** once the certificate is issued.
+  3. In **Settings → Secrets and variables → Actions → Variables**, set `PUBLISH_PAGES` to `true`, `PAGES_DOMAIN` to `beta.specs.govstack.global` and `PAGES_BETA` to `true`.
+  4. Optionally verify the parent domain in the organisation's **Settings → Pages → Verified domains**, so no other repository can claim it.
+
+  The site is then built with the base `/` and published with the beta banner and a `robots.txt` that blocks crawlers. Set the variables before merging the release: without them, the merge deploys the unofficial preview at `/<repository>/`.
+- **Forks** that set neither variable keep publishing the unofficial preview at `https://<owner>.github.io/<repository>/`.
+
+***
+
 ## Version 0.2.0
 
 *Version date: 24 November 2026*
