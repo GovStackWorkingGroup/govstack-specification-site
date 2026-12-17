@@ -244,6 +244,8 @@ export async function checkBuilt({ distDir, manifest, base = '/' }) {
       if (!robotsIncludes(nodes, 'nofollow'))
         errors.push(`${page.source}: missing unofficial nofollow metadata`);
     }
+    if (manifest.beta && !nodes.some((node) => attribute(node, 'data-beta-banner') !== undefined))
+      errors.push(`${page.source}: missing beta banner`);
     if (
       page.searchable === false &&
       nodes.some(
@@ -305,6 +307,8 @@ export async function checkBuilt({ distDir, manifest, base = '/' }) {
     if (!(await isFile(path.join(distDir, 'robots.txt'))))
       errors.push('robots.txt: missing unofficial crawler policy');
   }
+  if (manifest.beta && !(await isFile(path.join(distDir, 'robots.txt'))))
+    errors.push('robots.txt: missing beta crawler policy');
 
   const origin = 'https://local.invalid';
   const prefix = basePath(base);

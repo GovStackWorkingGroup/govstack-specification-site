@@ -125,6 +125,19 @@ python3 -m http.server 4336 --directory /absolute/path/to/site
 
 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) tests and builds the combined site on pull requests, pushes to `main`, and manual runs. To enable deployments from `main` and the daily run at 04:17 UTC, set the repository variable `PUBLISH_PAGES` to `true` and select **GitHub Actions** in **Settings → Pages → Source**. The unofficial site has each core specification at `https://<owner>.github.io/<repository>/<id>/` and each Building Block at `https://<owner>.github.io/<repository>/bb/<id>/`. The base is `/<repository>/`, or `/` for a `<owner>.github.io` repository. Specification repositories do not trigger the workflow: to publish a change before the next daily run, start the workflow on `main` from the Actions tab. To add a specification, add it to the list. Every repository in the list must be public.
 
+Two more repository variables configure the GovStack beta at https://beta.specs.govstack.global/:
+
+| Variable | Effect |
+| --- | --- |
+| `PAGES_DOMAIN` | The custom domain set in **Settings → Pages → Custom domain**, such as `beta.specs.govstack.global`. When it is set, the site is built with the base `/`, so core specifications are at `https://<domain>/<id>/` and Building Blocks at `https://<domain>/bb/<id>/`. A `CNAME` file is not needed: a Pages site deployed from Actions takes its domain from the settings. |
+| `PAGES_BETA` | `true` builds the site with `--beta` (see [Beta deployments](#beta-deployments)) instead of `--unofficial`. |
+
+To set up the beta, point a DNS `CNAME` record for the domain at `<owner>.github.io`, enter the domain in **Settings → Pages**, turn on **Enforce HTTPS** once the certificate is issued, and set `PUBLISH_PAGES`, `PAGES_DOMAIN` and `PAGES_BETA`. Verifying the parent domain in the organisation's **Settings → Pages** stops other repositories from claiming it. A fork without these variables keeps building the unofficial preview at its `github.io` path.
+
+## Beta deployments
+
+Pass `--beta` (or set `DOCS_BETA=1`) for an official GovStack preview, such as the beta at https://beta.specs.govstack.global/. Every page then carries a "Beta preview" banner with the specification version, which says that the pages are built from the specification repositories, may change before release, and links to the published specifications at https://specs.govstack.global/. The preview label becomes "Beta preview", pages keep `<meta name="robots" content="noindex, follow">`, and the site root gets the same `robots.txt` as an unofficial build, which crawlers read because a custom domain serves the site from the host root. `npm run publish -- --beta` also puts the banner on the landing page and writes `robots.txt` at the root of the combined site. `check-built` and `test-served` then require the banner and `robots.txt`. `--beta` and `--unofficial` cannot be combined.
+
 ## Unofficial deployments
 
 Pass `--unofficial` (or set `DOCS_UNOFFICIAL=1`) when a build is published

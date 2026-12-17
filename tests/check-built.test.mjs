@@ -407,6 +407,34 @@ test('an unofficial build fails without robots.txt', async (t) => {
   assert.match((await checkBuilt(options)).errors.join('\n'), /robots\.txt: missing unofficial crawler policy/);
 });
 
+async function betaFixture(t) {
+  const options = await builtFixture(t);
+  for (const file of ['index.html', 'chapter/index.html']) {
+    const html = await readFile(path.join(options.distDir, file), 'utf8');
+    await write(options.distDir, file, html.replace('<body>', '<body><aside data-beta-banner role="note">Beta preview</aside>'));
+  }
+  await write(options.distDir, 'robots.txt', 'User-agent: *\nDisallow: /\n');
+  options.manifest.beta = true;
+  return options;
+}
+
+test('a beta build passes with the beta banner and robots.txt, and needs no nofollow', async (t) => {
+  assert.deepEqual((await checkBuilt(await betaFixture(t))).errors, []);
+});
+
+test('a beta build fails when a page lacks the beta banner', async (t) => {
+  const options = await betaFixture(t);
+  const html = await readFile(path.join(options.distDir, 'chapter/index.html'), 'utf8');
+  await write(options.distDir, 'chapter/index.html', html.replace(' data-beta-banner', ''));
+  assert.match((await checkBuilt(options)).errors.join('\n'), /chapter\.md: missing beta banner/);
+});
+
+test('a beta build fails without robots.txt', async (t) => {
+  const options = await betaFixture(t);
+  await rm(path.join(options.distDir, 'robots.txt'));
+  assert.match((await checkBuilt(options)).errors.join('\n'), /robots\.txt: missing beta crawler policy/);
+});
+
 test('official builds are not required to carry the unofficial markers', async (t) => {
   const options = await builtFixture(t);
   options.manifest.unofficial = false;

@@ -56,7 +56,7 @@ async function generate(build) {
     return { ...page, searchable: YAML.parse(frontmatter[1]).pagefind !== false };
   }));
   await cp(path.join(siteRoot, 'public'), path.join(build.workspace, 'public'), { recursive: true });
-  await writeCrawlerPolicy(build.workspace, build.unofficial);
+  await writeCrawlerPolicy(build.workspace, build.unofficial || build.beta);
   await writeFile(path.join(build.workspace, 'publication.json'), `${JSON.stringify(publication, null, 2)}\n`);
   console.log(`${publication.title}: ${publication.pages.length} pages, ${publication.sourceDigest}`);
   return publication;
@@ -75,13 +75,13 @@ async function checkedOutput(build, publication, served) {
 export function parseCli(args) {
   return parseArgs({ args, allowPositionals: true, options: {
     profile: { type: 'string' }, source: { type: 'string' }, output: { type: 'string' }, base: { type: 'string' }, port: { type: 'string' },
-    unofficial: { type: 'boolean' }, 'source-url': { type: 'string' },
+    unofficial: { type: 'boolean' }, beta: { type: 'boolean' }, 'source-url': { type: 'string' },
   } });
 }
 
-// Each option falls back to its DOCS_* variable; DOCS_UNOFFICIAL is on for any value other than empty or 0.
+// Each option falls back to its DOCS_* variable; DOCS_UNOFFICIAL and DOCS_BETA are on for any value other than empty or 0.
 export function buildOptions(values, env) {
-  return { profile: values.profile || env.DOCS_PROFILE || 'api-guide', sourceRoot: values.source || env.DOCS_SOURCE_ROOT, distDir: values.output || env.DOCS_DIST_DIR, base: values.base || env.DOCS_BASE || '/', unofficial: values.unofficial ?? !['', '0', undefined].includes(env.DOCS_UNOFFICIAL), sourceUrl: values['source-url'] || env.DOCS_SOURCE_URL || undefined };
+  return { profile: values.profile || env.DOCS_PROFILE || 'api-guide', sourceRoot: values.source || env.DOCS_SOURCE_ROOT, distDir: values.output || env.DOCS_DIST_DIR, base: values.base || env.DOCS_BASE || '/', unofficial: values.unofficial ?? !['', '0', undefined].includes(env.DOCS_UNOFFICIAL), beta: values.beta ?? !['', '0', undefined].includes(env.DOCS_BETA), sourceUrl: values['source-url'] || env.DOCS_SOURCE_URL || undefined };
 }
 
 export async function main(args = process.argv.slice(2)) {

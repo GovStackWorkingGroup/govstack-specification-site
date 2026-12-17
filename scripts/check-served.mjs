@@ -226,13 +226,15 @@ export async function checkServed({
         if (!hasRobots(nodes, 'nofollow'))
           errors.push(`${page.source}: served page lacks nofollow metadata`);
       }
+      if (manifest.beta && !nodes.some((node) => attribute(node, 'data-beta-banner') !== undefined))
+        errors.push(`${page.source}: served page lacks the beta banner`);
       requirements += countRequirementCards(nodes);
     }
 
-    if (manifest.unofficial) {
+    if (manifest.unofficial || manifest.beta) {
       const response = await fetchLocal(`${origin}${normalizedBase}robots.txt`);
       if (response.status !== 200)
-        errors.push(`robots.txt: unofficial crawler policy returned ${response.status}`);
+        errors.push(`robots.txt: ${manifest.beta ? 'beta' : 'unofficial'} crawler policy returned ${response.status}`);
     }
 
     for (const searchFile of searchFiles) {

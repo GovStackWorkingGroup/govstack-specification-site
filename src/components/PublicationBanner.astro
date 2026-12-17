@@ -7,6 +7,11 @@ const publication = readPublication();
     <p class="unofficial-banner-title">Unofficial preview</p>
     <p>This is not an official GovStack site. It is a draft maintained outside the GovStack process; its content may change or be withdrawn and must not be cited as a GovStack specification. Official specifications: <a href="https://specs.govstack.global/">specs.govstack.global</a></p>
   </aside>
+) : publication.beta ? (
+  <aside class="beta-banner" role="note" aria-label="Beta preview notice" data-beta-banner data-pagefind-ignore>
+    <p class="beta-banner-title"><span>{publication.previewLabel}</span> <strong>{publication.version}</strong></p>
+    <p>This is the GovStack beta of the new specification site. Pages are built from the specification repositories and may change before release. Published specifications: <a href="https://specs.govstack.global/">specs.govstack.global</a></p>
+  </aside>
 ) : (
   <aside class="draft-banner" aria-label="Preview status" data-pagefind-ignore>
     <strong>{publication.version}</strong>
