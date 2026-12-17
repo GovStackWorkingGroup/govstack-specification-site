@@ -74,12 +74,24 @@ test('the publication records the unofficial flag and labels the preview', () =>
   assert.equal(publication.previewLabel, 'Unofficial preview');
 });
 
+test('a beta build is official, labelled as a beta preview, and cannot also be unofficial', () => {
+  const build = resolveBuild({profile:'framework',sourceRoot:'/private/tmp/source',beta:true});
+  assert.equal(build.beta, true);
+  assert.equal(build.unofficial, false);
+  const publication = normalizePublication({version:'1',pages:[{route:'',title:'T'}]}, build);
+  assert.equal(publication.beta, true);
+  assert.equal(publication.unofficial, false);
+  assert.equal(publication.previewLabel, 'Beta preview');
+  assert.equal(normalizePublication({version:'1',pages:[{route:'',title:'T'}]}, resolveBuild({profile:'api-guide',sourceRoot:'/private/tmp/source'})).beta, false);
+  assert.throws(() => resolveBuild({profile:'framework',sourceRoot:'/private/tmp/source',beta:true,unofficial:true}), /either unofficial or beta/);
+});
+
 test('robots content is one value per mode', () => {
   assert.equal(robotsContent(false), 'noindex, follow');
   assert.equal(robotsContent(true), 'noindex, nofollow');
 });
 
-test('crawler policy file is written only for unofficial builds', async (t) => {
+test('crawler policy file is written only for unofficial and beta builds', async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'govstack-robots-'));
   t.after(() => fs.rmSync(scratch, {recursive:true}));
   await writeCrawlerPolicy(scratch, false);
@@ -111,9 +123,12 @@ test('resolveBuild carries a normalized source URL for the api-guide profile onl
 });
 
 test('command line options fall back to DOCS_* environment variables', () => {
-  assert.deepEqual(buildOptions({}, {}), {profile:'api-guide',sourceRoot:undefined,distDir:undefined,base:'/',unofficial:false,sourceUrl:undefined});
+  assert.deepEqual(buildOptions({}, {}), {profile:'api-guide',sourceRoot:undefined,distDir:undefined,base:'/',unofficial:false,beta:false,sourceUrl:undefined});
   const fromEnv = buildOptions({}, {DOCS_PROFILE:'framework',DOCS_SOURCE_ROOT:'/s',DOCS_DIST_DIR:'/d',DOCS_BASE:'/b/',DOCS_UNOFFICIAL:'1',DOCS_SOURCE_URL:'https://github.com/o/r/blob/main'});
-  assert.deepEqual(fromEnv, {profile:'framework',sourceRoot:'/s',distDir:'/d',base:'/b/',unofficial:true,sourceUrl:'https://github.com/o/r/blob/main'});
+  assert.deepEqual(fromEnv, {profile:'framework',sourceRoot:'/s',distDir:'/d',base:'/b/',unofficial:true,beta:false,sourceUrl:'https://github.com/o/r/blob/main'});
+  assert.equal(buildOptions({}, {DOCS_BETA:'1'}).beta, true);
+  assert.equal(buildOptions({}, {DOCS_BETA:'0'}).beta, false);
+  assert.equal(buildOptions({beta:true}, {}).beta, true);
   assert.equal(buildOptions({unofficial:true}, {}).unofficial, true);
   assert.equal(buildOptions({}, {DOCS_UNOFFICIAL:'0'}).unofficial, false);
   assert.equal(buildOptions({}, {DOCS_UNOFFICIAL:''}).unofficial, false);
@@ -125,4 +140,5 @@ test('the command line parses --unofficial and --source-url', () => {
   assert.equal(values.unofficial, true);
   assert.equal(values['source-url'], 'https://github.com/o/r/blob/main');
   assert.equal(parseCli(['check']).values.unofficial, undefined);
+  assert.equal(parseCli(['check', '--beta']).values.beta, true);
 });

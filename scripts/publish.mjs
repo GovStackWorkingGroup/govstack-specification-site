@@ -110,7 +110,7 @@ const SECTIONS = [
   { kind: 'building-block', heading: 'Building Blocks' },
 ];
 
-export function landingHtml(entries, { base, unofficial }) {
+export function landingHtml(entries, { base, unofficial, beta = false }) {
   const item = (entry) => {
     const source = `https://github.com/${entry.repository}/tree/${entry.commit ?? entry.ref}`;
     const built = entry.local
@@ -149,6 +149,7 @@ ${items.map(item).join('\n')}
   h2 { margin: 2rem 0 0.75rem; color: var(--navy); font-size: 1.25rem; line-height: 1.3; }
   .lead { margin: 0 0 2rem; color: var(--muted); }
   .banner { margin: 0 0 2rem; padding: 0.75rem 1rem; border: 1px solid var(--warn-border); border-radius: 0.45rem; background: var(--warn); font-size: 0.875rem; }
+  .banner.beta { border-color: var(--blue); border-inline-start-width: 4px; background: var(--surface); }
   ul { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
   li { padding: 1rem 1.1rem; border: 1px solid var(--gray); border-inline-start: 3px solid var(--blue); border-radius: 0.45rem; background: var(--surface); }
   li p { margin: 0.3rem 0 0; }
@@ -161,6 +162,7 @@ ${items.map(item).join('\n')}
 <body>
 <main>
 ${unofficial ? '<p class="banner"><strong>Unofficial preview.</strong> These pages are built outside the GovStack publication process. The official specifications are at <a href="https://specs.govstack.global/">specs.govstack.global</a>.</p>' : ''}
+${beta ? '<p class="banner beta" data-beta-banner><strong>Beta preview.</strong> This is the GovStack beta of the new specification site. Pages are built from the specification repositories and may change before release. The published specifications are at <a href="https://specs.govstack.global/">specs.govstack.global</a>.</p>' : ''}
 <h1>GovStack specifications</h1>
 <p class="lead">GovStack specifications rendered from their source repositories.</p>
 ${sections}
@@ -182,7 +184,7 @@ async function outputState(outputRoot) {
   }
 }
 
-async function buildSpecification({ entry, source, output, base, unofficial }) {
+async function buildSpecification({ entry, source, output, base, unofficial, beta }) {
   const site = path.join(rendererRoot, 'scripts/site.mjs');
   const options = [
     '--profile', 'framework',
@@ -190,6 +192,7 @@ async function buildSpecification({ entry, source, output, base, unofficial }) {
     '--base', `${base}${entry.folder}`,
     '--output', path.join(output, entry.folder),
     ...(unofficial ? ['--unofficial'] : []),
+    ...(beta ? ['--beta'] : []),
   ];
   await run(process.execPath, [site, 'build', ...options], { cwd: rendererRoot });
   await run(process.execPath, [site, 'test-served', ...options], { cwd: rendererRoot });
@@ -200,12 +203,14 @@ export async function publish({
   output,
   base = '/',
   unofficial = false,
+  beta = false,
   sources,
   checkouts,
   buildEntry = buildSpecification,
   checkoutEntry = checkout,
 }) {
   if (!output) throw new Error('--output is required');
+  if (unofficial && beta) throw new Error('--unofficial and --beta cannot be combined');
   const siteBase = normalizeBase(base);
   const entries = parseList(await readFile(list, 'utf8'), path.relative(rendererRoot, list) || list);
   const outputRoot = path.resolve(output);
@@ -234,11 +239,11 @@ export async function publish({
           ['-C', source, 'status', '--porcelain=v1', '--untracked-files=normal'],
         )).stdout.trim());
       }
-      await buildEntry({ entry, source, output: staging, base: siteBase, unofficial });
+      await buildEntry({ entry, source, output: staging, base: siteBase, unofficial, beta });
     }
-    await writeFile(path.join(staging, 'index.html'), landingHtml(entries, { base: siteBase, unofficial }));
+    await writeFile(path.join(staging, 'index.html'), landingHtml(entries, { base: siteBase, unofficial, beta }));
     await copyFile(path.join(rendererRoot, 'public/favicon.svg'), path.join(staging, 'favicon.svg'));
-    if (unofficial) await writeFile(path.join(staging, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
+    if (unofficial || beta) await writeFile(path.join(staging, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
 
     const finalOutputState = await outputState(outputRoot);
     if (finalOutputState !== initialOutputState) {
@@ -263,6 +268,7 @@ export async function main(args = process.argv.slice(2)) {
       output: { type: 'string' },
       base: { type: 'string' },
       unofficial: { type: 'boolean' },
+      beta: { type: 'boolean' },
       sources: { type: 'string' },
       checkouts: { type: 'string' },
     },
@@ -272,6 +278,7 @@ export async function main(args = process.argv.slice(2)) {
     output: values.output,
     base: values.base ?? '/',
     unofficial: values.unofficial ?? false,
+    beta: values.beta ?? false,
     sources: values.sources,
     checkouts: values.checkouts,
   });

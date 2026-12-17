@@ -26,9 +26,9 @@ export function sourceLinks(sourceUrl = DEFAULT_SOURCE_URL) {
   return { blobRoot, editRoot: blobRoot.replace('/blob/', '/edit/') };
 }
 
-/** Crawlers honour robots.txt only at a host root; the meta tag is the control on a project subpath. */
-export async function writeCrawlerPolicy(workspace, unofficial) {
-  if (!unofficial) return;
+/** Crawlers honour robots.txt only at a host root; the meta tag is the control on a project subpath. Unofficial and beta builds write one. */
+export async function writeCrawlerPolicy(workspace, blockCrawlers) {
+  if (!blockCrawlers) return;
   await mkdir(path.join(workspace, 'public'), { recursive: true });
   await writeFile(path.join(workspace, 'public/robots.txt'), ROBOTS_TXT);
 }
@@ -52,13 +52,14 @@ function canonicalPath(candidate) {
   }
 }
 
-export function resolveBuild({ profile = 'api-guide', sourceRoot, distDir, base = '/', unofficial = false, sourceUrl } = {}) {
+export function resolveBuild({ profile = 'api-guide', sourceRoot, distDir, base = '/', unofficial = false, beta = false, sourceUrl } = {}) {
   const settings = profiles[profile];
   if (!settings) throw new Error(`Unknown profile: ${profile}`);
   const source = sourceRoot;
   if (sourceUrl !== undefined && profile !== 'api-guide') throw new Error('--source-url applies only to the api-guide profile');
   const sourceLinkRoot = sourceUrl === undefined ? undefined : sourceLinks(sourceUrl).blobRoot;
   if (!source) throw new Error(`${profile} requires an explicit source root`);
+  if (unofficial && beta) throw new Error('A build is either unofficial or beta, not both');
   if (!base.startsWith('/') || /[?#\\]/.test(base) || base.split('/').some((part) => part === '.' || part === '..')) throw new Error('Base must be an absolute URL path without traversal, query, or fragment');
   const sourcePath = canonicalPath(source);
   const workspaceKey = `${profile}-${createHash('sha256').update(sourcePath).digest('hex').slice(0, 12)}`;
@@ -66,7 +67,7 @@ export function resolveBuild({ profile = 'api-guide', sourceRoot, distDir, base 
   const output = canonicalPath(distDir || path.join(siteRoot, 'dist', profile));
   if (overlaps(sourcePath, workspace) || overlaps(sourcePath, output) || overlaps(workspace, output)) throw new Error('Source, generated workspace, and output must not overlap');
   if (output.startsWith(`${siteRoot}${path.sep}`) && !output.startsWith(`${path.join(siteRoot, 'dist')}${path.sep}`)) throw new Error('Output inside the renderer must be under dist/');
-  return { ...settings, profile, sourceRoot: sourcePath, workspaceKey, workspace, distDir: output, base: `${base.replace(/\/+$/, '')}/`, unofficial: Boolean(unofficial), sourceUrl: sourceLinkRoot };
+  return { ...settings, profile, sourceRoot: sourcePath, workspaceKey, workspace, distDir: output, base: `${base.replace(/\/+$/, '')}/`, unofficial: Boolean(unofficial), beta: Boolean(beta), sourceUrl: sourceLinkRoot };
 }
 
 export function normalizePublication(raw, build) {
@@ -79,8 +80,9 @@ export function normalizePublication(raw, build) {
     profile: build.profile,
     publicationKind: raw.publicationKind ?? null,
     title: raw.title ?? raw.pages.find((page) => page.route === '')?.title,
-    previewLabel: build.unofficial ? 'Unofficial preview' : 'Local authoring preview',
+    previewLabel: build.unofficial ? 'Unofficial preview' : build.beta ? 'Beta preview' : 'Local authoring preview',
     unofficial: build.unofficial,
+    beta: build.beta,
     contentWidth: build.contentWidth,
     base: build.base,
     sourceRoot: build.sourceRoot,

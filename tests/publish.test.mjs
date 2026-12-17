@@ -81,8 +81,14 @@ test('the landing page links each specification under the base and names the bui
   assert.match(html, /<code>feat\/v2\.0 @ ef465f8<\/code>/);
   assert.match(html, /Unofficial preview/);
   assert.match(html, /content="noindex, nofollow"/);
+  assert.doesNotMatch(html, /data-beta-banner/);
   const plain = landingHtml([], { base: '/', unofficial: false });
   assert.doesNotMatch(plain, /Unofficial preview/);
+  assert.doesNotMatch(plain, /Beta preview/);
+  const beta = landingHtml([], { base: '/', unofficial: false, beta: true });
+  assert.match(beta, /<p class="banner beta" data-beta-banner><strong>Beta preview\.<\/strong>/);
+  assert.doesNotMatch(beta, /Unofficial preview/);
+  assert.match(beta, /content="noindex, follow"/);
   assert.doesNotMatch(plain, /<h2>/);
 });
 
@@ -197,6 +203,27 @@ test('a core specification is published at its own folder, next to the Building 
   assert.match(landing, /<h2>Core specifications<\/h2>[\s\S]*href="\/specification-framework\/"[\s\S]*<h2>Building Blocks<\/h2>[\s\S]*href="\/bb\/wallet\/"/);
 });
 
+test('a beta publication builds every specification as beta and blocks crawlers at the root', async (t) => {
+  const { root, sources, list } = await fixture(t);
+  const output = path.join(root, 'site');
+  const modes = [];
+  await publish({
+    list,
+    output,
+    sources,
+    beta: true,
+    buildEntry: async ({ entry, output: stagedOutput, unofficial, beta }) => {
+      modes.push([entry.id, unofficial, beta]);
+      await mkdir(path.join(stagedOutput, entry.folder), { recursive: true });
+      await writeFile(path.join(stagedOutput, entry.folder, 'index.html'), entry.id);
+    },
+  });
+  assert.deepEqual(modes, [['wallet', false, true]]);
+  assert.equal(await readFile(path.join(output, 'robots.txt'), 'utf8'), 'User-agent: *\nDisallow: /\n');
+  assert.match(await readFile(path.join(output, 'index.html'), 'utf8'), /data-beta-banner/);
+  await assert.rejects(publish({ list, output: path.join(root, 'other'), sources, beta: true, unofficial: true }), /cannot be combined/);
+});
+
 test('remote publishing uses private checkout scratch and preserves existing caller checkouts', async (t) => {
   const { root, sources, list } = await fixture(t);
   const output = path.join(root, 'site');
@@ -231,4 +258,12 @@ test('the Pages workflow builds pull requests and uploads only opted-in main run
   assert.match(workflow, /^  pull_request:\s*$/m);
   assert.match(workflow, /name: Upload Pages artifact\n\s+if: github\.ref == 'refs\/heads\/main' && vars\.PUBLISH_PAGES == 'true'/);
   assert.match(workflow, /deploy:\n\s+if: github\.ref == 'refs\/heads\/main' && vars\.PUBLISH_PAGES == 'true'/);
+});
+
+test('the Pages workflow serves a custom domain from the root and builds the beta when asked', async () => {
+  const workflow = await readFile(path.resolve(import.meta.dirname, '../.github/workflows/pages.yml'), 'utf8');
+  assert.match(workflow, /PAGES_DOMAIN: \$\{\{ vars\.PAGES_DOMAIN \}\}/);
+  assert.match(workflow, /PAGES_BETA: \$\{\{ vars\.PAGES_BETA \}\}/);
+  assert.match(workflow, /if \[\[ -n "\$PAGES_DOMAIN" \|\| .*\]\]; then base=\/;/);
+  assert.match(workflow, /if \[\[ "\$PAGES_BETA" == "true" \]\]; then mode=--beta; else mode=--unofficial; fi/);
 });

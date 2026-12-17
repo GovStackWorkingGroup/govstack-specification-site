@@ -2,9 +2,11 @@
 
 All notable changes to the GovStack specification renderer are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.3.0 - 2026-12-07
+## Unreleased
 
-This release renders the Specification Framework as it stands on its `development` branch, after ARCH-ADR-7 was closed: the core and extensions move from `conformance-profiles/` to `modules/`, extensions have a lifecycle status,, functionalities realise capabilities (ARCH-TDR-1), and `terminology.yml` takes the one format set in GovStack Terminologies. The Wallet Building Block 2.0 draft and the Building Block template already use this layout.
+## 0.3.0 - 2026-12-17
+
+This release renders the Specification Framework as it stands on its `development` branch, after ARCH-ADR-7 was closed: the core and extensions move from `conformance-profiles/` to `modules/`, extensions have a lifecycle status, functionalities realise capabilities (ARCH-TDR-1), and `terminology.yml` takes the one format set in GovStack Terminologies. The Wallet Building Block 2.0 draft and the Building Block template already use this layout. It also adds a beta build mode, so the combined site can be published as an official GovStack beta at https://beta.specs.govstack.global/.
 
 ### Added
 
@@ -16,8 +18,9 @@ This release renders the Specification Framework as it stands on its `developmen
   - Generation fails when the core is not listed first, a key is neither `core` nor `extensions/<id>`, an extension id is not kebab-case or is `core`, or `toc.yml` has both `modules` and `conformance-profiles`.
   - Warnings report a functionality whose `conformance` or `extension` disagrees with its folder, an extension `id` other than its folder name, an unknown `status`, a published extension that requires an unpublished one, a `type` field, and an `id` or `status` on the core.
 - **Capabilities (ARCH-TDR-1).** Each capability on the home page lists the functionalities that realise it, and functionality pages link to the capabilities they realise. Warnings report a capability that nothing realises and a functionality in a module that realises none.
-
 - **Publishing the Specification Framework.** `publish/specifications.yml` has a `core_specifications` list next to `building_blocks`. A core specification is built under `<base><id>/` rather than `<base>bb/<id>/`, and the landing page lists it under *Core specifications*. The Specification Framework is listed, from its `development` branch.
+- **Beta deployments.** `--beta` (or `DOCS_BETA=1`) builds an official GovStack preview: a "Beta preview" banner with the specification version and a link to specs.govstack.global, the preview label "Beta preview", and a `robots.txt` that disallows all crawlers. Pages keep `noindex, follow`. `npm run publish -- --beta` builds every specification this way, adds the banner to the landing page and writes `robots.txt` at the site root. `check-built` and `test-served` require the banner and `robots.txt`; `--beta` and `--unofficial` cannot be combined. The build manifest records `beta`.
+- **Custom domain for GitHub Pages.** The Pages workflow reads two repository variables. `PAGES_DOMAIN` names the custom domain set in **Settings → Pages**, and the site is then built with the base `/`. `PAGES_BETA=true` builds with `--beta` instead of `--unofficial`. With both set, the site is published at https://beta.specs.govstack.global/.
 
 ### Changed
 

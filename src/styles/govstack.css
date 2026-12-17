@@ -183,6 +183,25 @@ header.header {
 .unofficial-banner a { color: inherit; font-weight: 600; text-underline-offset: 0.15em; }
 :root[data-theme='dark'] .unofficial-banner { background: #3b1a0d; color: #ffe3c4; border-color: #e0793a; border-inline-start-color: #ff6b5a; }
 
+/* Beta deployments are official GovStack previews: an informational notice, not a warning. */
+.beta-banner {
+  margin: 1.75rem var(--sl-content-pad-x) 0;
+  padding: 0.75rem 1rem;
+  background: #eef2ff;
+  color: #0a0050;
+  border: 1px solid #c9d4fb;
+  border-inline-start: 4px solid #0539e3;
+  border-radius: 0.45rem;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+.beta-banner p { margin: 0; }
+.beta-banner .beta-banner-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.6rem; margin-bottom: 0.2rem; }
+.beta-banner .beta-banner-title span { font-size: 0.9375rem; font-weight: 700; letter-spacing: 0.01em; text-transform: uppercase; }
+.beta-banner .beta-banner-title strong { font-size: 0.6875rem; font-weight: 600; }
+.beta-banner a { color: inherit; font-weight: 600; text-underline-offset: 0.15em; }
+:root[data-theme='dark'] .beta-banner { background: #161a3a; color: #dfe4ff; border-color: #2f3a7a; border-inline-start-color: #9bb7ff; }
+
 /* A title and its prose belong to one continuous document, without divider panels. */
 .content-panel + .content-panel { border-top: 0; padding-top: 0; }
 .content-panel { padding-block: 1.5rem; }
@@ -416,6 +435,7 @@ main h1 {
   .guide-header-links { display: none; }
   .draft-banner { margin-top: 1rem; font-size: 0.75rem; }
   .unofficial-banner { margin-top: 1rem; font-size: 0.8125rem; }
+  .beta-banner { margin-top: 1rem; font-size: 0.8125rem; }
   .draft-banner a { margin-inline-start: 0; }
   main h1 { font-size: 1.875rem; }
   .sl-markdown-content th,
