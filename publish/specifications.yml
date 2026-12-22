@@ -33,6 +33,6 @@ building_blocks:
 
   - id: document-management
     title: Document Management
-    repository: GovStackWorkingGroup/bb-file-management
-    ref: v0.6
-    description: Test draft, not yet migrated to a core and extensions.
+    repository: GovStackWorkingGroup/bb-document-management
+    ref: development
+    description: Draft 0.7, maturity 1 (no api desc)
