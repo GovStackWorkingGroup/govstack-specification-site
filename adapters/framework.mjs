@@ -41,16 +41,16 @@ import {
 } from './framework-model.mjs';
 
 const execFileAsync = promisify(execFile);
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml']);
-const HTML_REFERENCE = /(?<attribute>href|src)=(?<quote>["'])(?<url>.*?)(?:\k<quote>)/g;
+export const parser = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml']);
+export const HTML_REFERENCE = /(?<attribute>href|src)=(?<quote>["'])(?<url>.*?)(?:\k<quote>)/g;
 const DOCUMENTATION_LABEL = /^(Purpose|Prerequisite|Condition|Scope|Constraint|Evidence|Verification):\s*(.*)$/;
 
-function textContent(node) {
+export function textContent(node) {
   if (node.type === 'text' || node.type === 'inlineCode') return node.value;
   return (node.children ?? []).map(textContent).join('');
 }
 
-function offset(position, sourceName) {
+export function offset(position, sourceName) {
   if (position?.offset === undefined) {
     throw new Error(`${sourceName}: parser did not provide source offsets`);
   }
@@ -68,14 +68,14 @@ export function routeFor(source) {
     .join('/');
 }
 
-function normalizeBase(base) {
+export function normalizeBase(base) {
   if (typeof base !== 'string' || !base.startsWith('/')) {
     throw new Error(`base must be an absolute URL path, received ${JSON.stringify(base)}`);
   }
   return `${base.replace(/\/+$/, '')}/`.replace(/^$/, '/');
 }
 
-function baseUrl(base, relative = '') {
+export function baseUrl(base, relative = '') {
   const normalized = normalizeBase(base);
   return relative ? `${normalized}${relative}` : normalized;
 }
@@ -89,20 +89,20 @@ function safeRelativeTarget(sourceName, target, directory = path.posix.dirname(s
   return normalized;
 }
 
-function isExternalReference(reference) {
+export function isExternalReference(reference) {
   return /^[A-Za-z][A-Za-z+.-]*:/.test(reference) || reference.startsWith('//');
 }
 
 // A local reference resolves against its page, or, with a leading "/", against the
 // specification root. The build's base is that root, so a specification published
 // under a project subpath only ever refers to its own pages and assets.
-function localTarget(sourceName, pathname) {
+export function localTarget(sourceName, pathname) {
   if (!pathname.startsWith('/')) return safeRelativeTarget(sourceName, pathname);
   const relative = pathname.replace(/^\/+/, '');
   return relative ? safeRelativeTarget(sourceName, relative, '.') : '.';
 }
 
-function sourceFrontmatter(tree) {
+export function sourceFrontmatter(tree) {
   const node = tree.children.find((child) => child.type === 'yaml');
   if (!node) return { node: undefined, value: {} };
   return { node, value: YAML.parse(node.value) ?? {} };
@@ -186,7 +186,7 @@ function duplicateAnchorReplacements(tree, sourceName) {
   return { replacements, warnings };
 }
 
-function applyReplacements(source, replacements, sourceName) {
+export function applyReplacements(source, replacements, sourceName) {
   const ordered = replacements.toSorted((left, right) => right.start - left.start || right.end - left.end);
   let previousStart = source.length + 1;
   let output = source;
@@ -207,7 +207,7 @@ function normalizeDuplicateAnchors(source, sourceName) {
   return { source: applyReplacements(source, replacements, sourceName), warnings };
 }
 
-function headingDetails(tree, sourceName) {
+export function headingDetails(tree, sourceName) {
   const slugger = new GithubSlugger();
   const headings = [];
   visit(tree, 'heading', (node) => {
@@ -263,7 +263,7 @@ function localReferences(tree) {
 }
 
 
-function splitReference(url) {
+export function splitReference(url) {
   const hashAt = url.indexOf('#');
   const fragment = hashAt >= 0 ? url.slice(hashAt) : '';
   const beforeHash = hashAt >= 0 ? url.slice(0, hashAt) : url;
@@ -275,7 +275,7 @@ function splitReference(url) {
   };
 }
 
-function decodedPathname(sourceName, pathname) {
+export function decodedPathname(sourceName, pathname) {
   try {
     return decodeURIComponent(pathname);
   } catch {
@@ -283,7 +283,7 @@ function decodedPathname(sourceName, pathname) {
   }
 }
 
-function collectReferencedSupportPaths(pages, pageSources) {
+export function collectReferencedSupportPaths(pages, pageSources) {
   const references = new Set();
   for (const page of pages) {
     for (const reference of localReferences(page.tree)) {
@@ -332,7 +332,7 @@ function collectReferencedSupportPaths(pages, pageSources) {
   return references;
 }
 
-function assertReferencedSupportPathsAllowed(referencedPaths) {
+export function assertReferencedSupportPathsAllowed(referencedPaths) {
   for (const reference of referencedPaths) {
     if (!isPublishableSupportPath(reference)) {
       throw new Error(`Refusing referenced hidden operational/config path: ${reference}`);
@@ -348,7 +348,7 @@ function referencedSupportPathIncludes(relative, referencedPaths) {
   });
 }
 
-function rewriteReference({ url, sourceName, pageRoutes, pageAnchors, base }) {
+export function rewriteReference({ url, sourceName, pageRoutes, pageAnchors, base }) {
   if (isExternalReference(url)) return url;
   if (url.startsWith('#')) {
     const id = decodeURIComponent(url.slice(1));
@@ -378,7 +378,7 @@ function rewriteReference({ url, sourceName, pageRoutes, pageAnchors, base }) {
   return `${baseUrl(base, target)}${query}${fragment}`;
 }
 
-function destinationRange(source, node, sourceName) {
+export function destinationRange(source, node, sourceName) {
   const start = offset(node.position.start, sourceName);
   const end = offset(node.position.end, sourceName);
   const markdown = source.slice(start, end);
@@ -427,7 +427,7 @@ function referenceReplacements({ tree, source, sourceName, pageRoutes, pageAncho
   return replacements;
 }
 
-function htmlEscape(value) {
+export function htmlEscape(value) {
   return String(value)
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
@@ -945,7 +945,7 @@ function transformBody({ page, pageRoutes, pageAnchors, base, metadata, authors,
   return `${generatedFrontmatter({ title, description, pagefind: isArchive ? false : undefined }, unofficial)}${body}`;
 }
 
-function sectionLabel(section) {
+export function sectionLabel(section) {
   const words = section.replaceAll('-', ' ').replaceAll('_', ' ');
   return words[0].toUpperCase() + words.slice(1);
 }
@@ -988,7 +988,7 @@ function sidebarFromToc(tocModel, pagesBySource, { profiles, keyView }) {
   return sidebar;
 }
 
-function sourceDigest(inputs) {
+export function sourceDigest(inputs) {
   const hash = createHash('sha256');
   for (const [source, contents] of [...inputs.entries()].toSorted(([left], [right]) => left.localeCompare(right))) {
     const name = Buffer.from(source);
@@ -1000,7 +1000,7 @@ function sourceDigest(inputs) {
   return `sha256:${hash.digest('hex')}`;
 }
 
-async function gitSourceState(sourceRoot) {
+export async function gitSourceState(sourceRoot) {
   const [{ stdout: revision }, { stdout: statusOutput }] = await Promise.all([
     execFileAsync('git', ['--no-optional-locks', '-C', sourceRoot, 'rev-parse', 'HEAD']),
     execFileAsync('git', [
@@ -1059,7 +1059,7 @@ function relativeSchemaTargets(relative, references) {
   return targets;
 }
 
-async function copySupportFiles(
+export async function copySupportFiles(
   sourceRoot,
   siteRoot,
   pageSources,

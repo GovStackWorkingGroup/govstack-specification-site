@@ -1,0 +1,10 @@
+toc:
+  introduction:
+    - story.md
+  chapters:
+    - why_govstack_exists.md
+    - who_we_serve.md
+    - what_we_offer.md
+    - get_involved.md
+  resources:
+    - value_propositions.yml

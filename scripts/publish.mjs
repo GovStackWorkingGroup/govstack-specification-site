@@ -16,6 +16,8 @@ import { parseArgs, promisify } from 'node:util';
 
 import YAML from 'yaml';
 
+import { profiles } from './publication.mjs';
+
 const execFileAsync = promisify(execFile);
 const rendererRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_LIST = path.join(rendererRoot, 'publish/specifications.yml');
@@ -40,7 +42,7 @@ export function parseList(text, name = 'specifications.yml') {
     entries.forEach((entry, index) => {
       const where = `${name}: ${key}[${index}]`;
       if (!entry || typeof entry !== 'object') throw new Error(`${where} must be a mapping`);
-      const { id, title, repository, ref, description = '' } = entry;
+      const { id, title, repository, ref, description = '', profile } = entry;
       if (typeof id !== 'string' || !ID.test(id)) throw new Error(`${where}: id must be lowercase kebab-case`);
       if (kind === 'core' && id === 'bb') throw new Error(`${where}: id bb is the folder of the Building Blocks`);
       if (seen.has(id)) throw new Error(`${where}: id ${id} is listed twice`);
@@ -51,7 +53,19 @@ export function parseList(text, name = 'specifications.yml') {
         throw new Error(`${where}: ref must be a branch, tag or commit`);
       }
       if (typeof description !== 'string') throw new Error(`${where}: description must be text`);
-      all.push({ id, kind, folder: folder(id), title: title.trim(), repository, ref, description: description.trim() });
+      if (profile !== undefined && (typeof profile !== 'string' || !Object.hasOwn(profiles, profile))) {
+        throw new Error(`${where}: profile must be one of ${Object.keys(profiles).join(', ')}`);
+      }
+      all.push({
+        id,
+        kind,
+        folder: folder(id),
+        title: title.trim(),
+        repository,
+        ref,
+        description: description.trim(),
+        ...(profile === undefined ? {} : { profile }),
+      });
     });
   }
   if (!all.length) throw new Error(`${name}: list at least one specification under ${KINDS.map(({ key }) => key).join(' or ')}`);
@@ -184,16 +198,21 @@ async function outputState(outputRoot) {
   }
 }
 
-async function buildSpecification({ entry, source, output, base, unofficial, beta }) {
-  const site = path.join(rendererRoot, 'scripts/site.mjs');
-  const options = [
-    '--profile', 'framework',
-    '--source', await realpath(source),
+/** The arguments of scripts/site.mjs for one entry of the list. */
+export function siteArguments({ entry, source, output, base, unofficial, beta }) {
+  return [
+    '--profile', entry.profile ?? 'framework',
+    '--source', source,
     '--base', `${base}${entry.folder}`,
     '--output', path.join(output, entry.folder),
     ...(unofficial ? ['--unofficial'] : []),
     ...(beta ? ['--beta'] : []),
   ];
+}
+
+async function buildSpecification({ source, ...settings }) {
+  const site = path.join(rendererRoot, 'scripts/site.mjs');
+  const options = siteArguments({ ...settings, source: await realpath(source) });
   await run(process.execPath, [site, 'build', ...options], { cwd: rendererRoot });
   await run(process.execPath, [site, 'test-served', ...options], { cwd: rendererRoot });
 }

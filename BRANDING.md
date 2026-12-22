@@ -30,6 +30,7 @@ The live sites were reviewed on 2026-10-29 as implementation references. These o
 - Body links and the active navigation marker use official blue. Other surfaces remain neutral so the brand colors are signals, not decoration.
 - A pale yellow treatment marks draft status. Red and green are not used decoratively.
 - Inter is self-hosted for interface and body text; code uses the platform monospace stack. The 2024 branding concept names Source Sans Pro for the collaboration lockup, but it does not describe the live documentation typography.
+- The `purpose` profile is the exception: it renders the GovStack Purpose Document in the look of the main site, with self-hosted IBM Plex Sans for all text, and green for promises. It uses the main site's tints of the official colours.
 - Interface tints and neutral surfaces are derived for readable states. They are implementation colors, not additions to the official palette.
 
 ## Starlight configuration

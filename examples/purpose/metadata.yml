@@ -1,0 +1,10 @@
+name: Example Purpose Document
+abstract: Why the example library exists, whom it serves and what it offers.
+url: https://example.invalid/purpose/
+repository: https://example.invalid/purpose
+urn: example:purpose
+owner_group: example:authors
+versions:
+  - version: 0.0.0-example
+    short_description: Renderer illustration, not a release.
+    latest: true

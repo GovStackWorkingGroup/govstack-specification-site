@@ -228,6 +228,15 @@ export async function checkBuilt({ distDir, manifest, base = '/' }) {
         `${page.source}: contains an unrendered Starlight aside directive`,
       );
     }
+    if (
+      manifest.profile === 'purpose' &&
+      nodes
+        .filter((node) => node.tagName === 'main')
+        .flatMap((node) => textNodes(node))
+        .some((node) => node.value.includes('{%') && !hasAncestor(node, (parent) => ['code', 'pre', 'script'].includes(parent.tagName)))
+    ) {
+      errors.push(`${page.source}: contains an unrendered {% … %} tag`);
+    }
     for (const anchor of page.anchors ?? []) {
       if (!names.has(anchor.id))
         errors.push(`${page.source}: missing source anchor #${anchor.id}`);

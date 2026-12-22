@@ -5,9 +5,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const siteRoot = fileURLToPath(new URL('../', import.meta.url));
-const profiles = {
+export const profiles = {
   'api-guide': { adapter: 'api-guide', contentWidth: '48rem' },
   framework: { adapter: 'framework', contentWidth: '56rem' },
+  purpose: {
+    adapter: 'purpose',
+    contentWidth: '56rem',
+    stylesheets: [
+      ...['400', '500', '600', '700'].map((weight) => `@fontsource/ibm-plex-sans/${weight}.css`),
+      './src/styles/purpose.css',
+    ],
+  },
 };
 
 const DEFAULT_SOURCE_URL = 'https://github.com/GovStackWorkingGroup/bb-template/blob/main/api-design-guide';
@@ -84,6 +92,7 @@ export function normalizePublication(raw, build) {
     unofficial: build.unofficial,
     beta: build.beta,
     contentWidth: build.contentWidth,
+    ...(build.stylesheets ? { stylesheets: build.stylesheets } : {}),
     base: build.base,
     sourceRoot: build.sourceRoot,
     downloads,

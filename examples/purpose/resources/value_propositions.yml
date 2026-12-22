@@ -1,0 +1,40 @@
+value_propositions:
+
+  - urn: govstack:value:shared-shelf-plan
+    label: Shared shelf plan
+    statement: >-
+      Deciders and implementers can plan shelves together, because they all use one drawing.
+    beneficiaries: [deciders, implementers]
+    offerings:
+      - govstack:offering:travelling-library
+      - govstack:spec
+    status: active
+
+  - urn: govstack:value:shelves-that-fit
+    label: Shelves that fit
+    statement: >-
+      Implementers can combine shelves from different makers, because every shelf has the same
+      measures.
+    beneficiaries: [implementers]
+    offerings:
+      - "govstack:spec:bb:<name>#measures"
+      - govstack:spec
+    status: active
+
+  - urn: govstack:value:friendly-visits
+    label: Friendly visits
+    statement: >-
+      Deciders, funders, implementers and practitioners can visit towns that already have a room.
+    beneficiaries: [deciders, funders, implementers, practitioners]
+    offerings:
+      - govstack:offering:travelling-library
+    status: draft
+
+  - urn: govstack:value:card-catalogue
+    label: Card catalogue
+    statement: >-
+      Practitioners can find a book by its card.
+    beneficiaries: [practitioners]
+    offerings:
+      - govstack:guide:catalogue
+    status: retired

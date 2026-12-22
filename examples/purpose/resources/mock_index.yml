@@ -1,0 +1,33 @@
+entries:
+
+  - urn: govstack:offering:plans
+    type: offering
+    name: Plans
+    url: "#"
+    promise: >-
+      With our plans, any town builds its own reading room.
+
+  - urn: govstack:offering:travelling-library
+    type: offering
+    name: Travelling library
+    url: https://example.invalid/travelling-library
+    promise: >-
+      With the travelling library, towns learn from each other.
+
+  - urn: govstack:spec
+    type: publication
+    name: Shelf Framework
+    url: https://example.invalid/shelf-framework
+    offering: govstack:offering:plans
+
+  - urn: "govstack:spec:bb:<name>#measures"
+    type: publication
+    name: Shelf measures
+    url: "#"
+    offering: govstack:offering:plans
+
+  - urn: govstack:guide:catalogue
+    type: publication
+    name: Catalogue guide
+    url: "#"
+    offering: govstack:offering:plans

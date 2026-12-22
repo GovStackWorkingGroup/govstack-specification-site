@@ -4,6 +4,12 @@ All notable changes to the GovStack specification renderer are recorded here. Th
 
 ## Unreleased
 
+### Added
+
+- **Purpose profile.** `--profile purpose` renders the GovStack Purpose Document: a front page with the story as a cycle, a short version, the story and chapters with their `{% … %}` tags, the value propositions with what delivers them, the offerings and publications, and a page per group. Data comes from the value register and the index of offerings; warnings report where *What we offer* differs from them. `examples/purpose` is a fictional source. `check-built` refuses a raw `{%` outside code in this profile.
+- **Profile stylesheets.** A profile can bring its own stylesheets, loaded after the shared ones. The purpose profile loads self-hosted IBM Plex Sans; the other profiles are unchanged.
+- **Profile per published specification.** An entry of `publish/specifications.yml` can name its `profile`. The default is `framework`.
+
 ## 0.3.0 - 2026-12-17
 
 This release renders the Specification Framework as it stands on its `development` branch, after ARCH-ADR-7 was closed: the core and extensions move from `conformance-profiles/` to `modules/`, extensions have a lifecycle status, functionalities realise capabilities (ARCH-TDR-1), and `terminology.yml` takes the one format set in GovStack Terminologies. The Wallet Building Block 2.0 draft and the Building Block template already use this layout. It also adds a beta build mode, so the combined site can be published as an official GovStack beta at https://beta.specs.govstack.global/.

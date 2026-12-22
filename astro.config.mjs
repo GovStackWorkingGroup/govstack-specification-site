@@ -26,7 +26,7 @@ export default defineConfig({
       defaultLocale: 'root',
       locales: { root: { label: 'English', lang: 'en' } },
       sidebar: publication.sidebar,
-      customCss: ['@fontsource/inter/400.css', '@fontsource/inter/500.css', '@fontsource/inter/600.css', '@fontsource/inter/700.css', './src/styles/govstack.css'],
+      customCss: ['@fontsource/inter/400.css', '@fontsource/inter/500.css', '@fontsource/inter/600.css', '@fontsource/inter/700.css', './src/styles/govstack.css', ...(publication.stylesheets ?? [])],
       components: {
         Header: './src/components/GuideHeader.astro',
         ThemeProvider: './src/components/GuideThemeProvider.astro',

@@ -13,6 +13,7 @@ authoritative.
 | --- | --- |
 | `api-guide` | The API design guide: `SUMMARY.md`, Markdown, `rules.yaml`, and linter coverage |
 | `framework` | A framework-format specification: `metadata.yml`, `authors.yml`, `toc.yml`, and Markdown |
+| `purpose` | The GovStack Purpose Document: `metadata.yml`, `authors.yml`, `toc.yml`, Markdown chapters, the value register and the index of offerings |
 
 Every profile requires an explicit source, either `--source` or the
 `DOCS_SOURCE_ROOT` environment variable. There is no default, so a build cannot
@@ -40,6 +41,24 @@ The root `.gitbook.yaml` can map former URLs to published pages, anchors, and
 support files. A page mapping from a directory-style URL emits a directory and an
 `.html` alias. The mapping sets its explicit query values and fragment, with the
 incoming URL supplying other query values and a fallback fragment.
+
+## The purpose profile
+
+`--profile purpose` renders the GovStack Purpose Document as a book for readers. `examples/purpose` is a small fictional source with everything the profile reads.
+
+| Page | Source |
+| --- | --- |
+| Front page `/`, `short-version/` | Generated from the metadata, the chapters, the story, the register and the index |
+| `introduction/`, `chapters/` | The Markdown pages of `toc.yml`. `README.md` is for contributors and is not published |
+| `resources/value_propositions/` | `resources/value_propositions.yml`, the register: one row per value proposition, with what delivers it |
+| `resources/offerings/` | The index: every offering, and its publications by kind |
+| `for/<group>/` | One page per group, from the register and the tables in *Who we serve* and *Get involved* |
+
+- **Data.** Offerings, publications and promises come only from the index, `resources/mock_index.yml`, until a GovStack index replaces it. `loadIndex` in `adapters/purpose-model.mjs` is the only function that knows its name and format. The chapters supply prose; no other page depends on the sections of *What we offer*.
+- **Identifiers.** They match exactly, including the part after `#`, and `<name>` is a literal part. An offering delivers a value proposition if the register lists the offering or one of its publications. A `data-urn` element in a chapter becomes a link to its index entry; an address of `#` is a placeholder, shown as a link without a target.
+- **Tags.** `{% hint style label %}`, `{% status value="in-development" %}`, `{% myths %}` with `{% myth claim %}`, and `{% stepper %}` with `{% step %}`, each alone on its line. Tags in code stay as written.
+- **Generation fails**, naming the file and the identifier or line, for an identifier that the index lacks, a repeated `urn`, a publication whose `offering` is not an offering, a register entry without a required field or with an unknown group or status, and an unknown, malformed or unclosed tag.
+- **Warnings** in the build manifest report where *What we offer* differs from the register or the index: a statement, a label, a promise, a name, or what the table links. The register and the index apply. A retired value proposition is not shown.
 
 ## OpenAPI references
 
@@ -105,7 +124,7 @@ input. Use a static build plus `preview` to verify the Pagefind search index.
 
 ## Publishing several specifications
 
-[`publish/specifications.yml`](publish/specifications.yml) lists the specifications to publish in two lists: `core_specifications`, such as the Specification Framework, and `building_blocks`. Each entry has an `id`, `title`, `repository` (`owner/name` on GitHub), `ref` (branch, tag or commit) and an optional `description`. An `id` is unique across both lists, and a core specification cannot use `bb`. `npm run publish` builds them into one static site:
+[`publish/specifications.yml`](publish/specifications.yml) lists the specifications to publish in two lists: `core_specifications`, such as the Specification Framework, and `building_blocks`. Each entry has an `id`, `title`, `repository` (`owner/name` on GitHub), `ref` (branch, tag or commit), an optional `description` and an optional `profile` (default `framework`). An `id` is unique across both lists, and a core specification cannot use `bb`. `npm run publish` builds them into one static site:
 
 ```text
 <output>/index.html     landing page listing the specifications and the commit each was built from
@@ -205,6 +224,9 @@ select them. A local checkout works through `GOVSTACK_SITE_RENDERER` meanwhile.
 - `adapters/framework.mjs` treats root `README.md` and the pages listed in
   `toc.yml` as the complete page inventory, then reads functionality frontmatter
   and explicitly referenced support material.
+- `adapters/purpose-model.mjs` reads and checks the data of the Purpose Document;
+  `adapters/purpose.mjs` writes its pages. Its styles are in `src/styles/purpose.css`,
+  which only this profile loads.
 - `src/` owns the shared presentation. It contains no hand-maintained copies
   of either publication's prose or requirements.
 - `scripts/publication.mjs` normalizes adapter output into a common manifest.
@@ -262,7 +284,7 @@ authoritative source tree. The common manifest contains:
 | `supportFiles`, `supportIndexes`, `redirects` | Explicit support and compatibility output |
 | `downloads` | Source/output mappings and labels for provenance links |
 | `sourceRoot`, `sourceRevision`, `sourceDirty`, `sourceDigest` | Exact source location and snapshot provenance |
-| `previewLabel`, `contentWidth`, `base` | Local presentation settings, separate from publication semantics |
+| `previewLabel`, `contentWidth`, `stylesheets`, `base` | Local presentation settings, separate from publication semantics |
 
 The renderer labels its state **Local authoring preview** and adds `noindex`.
 It does not assign a formal publication kind, issue requirement IDs or URNs,
