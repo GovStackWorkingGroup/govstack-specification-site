@@ -34,5 +34,5 @@ building_blocks:
   - id: document-management
     title: Document Management
     repository: GovStackWorkingGroup/bb-document-management
-    ref: development
-    description: Draft 0.7, maturity 1 (no api desc)
+    ref: 1.0-rc
+    description: 1.0-rc, maturity 1 (no api desc)
