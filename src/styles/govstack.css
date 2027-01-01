@@ -348,6 +348,8 @@ main h1 {
 .sl-markdown-content .requirement-proof { border-inline-start: 0; padding-inline-start: 0; }
 .requirement-proof summary { width: fit-content; color: var(--sl-color-accent); cursor: pointer; font-size: 0.8125rem; font-weight: 600; }
 .requirement-proof-section { margin-top: 0.65rem; }
+.requirement-test .expressive-code { margin-top: 0.65rem; font-size: 0.8125rem; }
+.requirement-test-link { margin-inline-start: 0.5rem; white-space: nowrap; }
 :root[data-theme='dark'] .requirement-card { box-shadow: none; }
 /* Options sit beneath their variation point, as the source lists them (ARCH-ADR-6). */
 .requirement-options {

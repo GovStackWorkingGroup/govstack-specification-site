@@ -237,6 +237,22 @@ test('a local Markdown link outside toc.yml leads to the repository instead of b
   );
 });
 
+test('a requirement shows its test and links to it in the repository', async () => {
+  const { sourceRoot, siteRoot } = await fixture();
+  const code = 'def test():\n\n    return "```", "</details>"\n';
+  await write(sourceRoot, 'resources/tests/shown.py', code);
+  await write(sourceRoot, 'resources/tests/data.bin', 'binary');
+  const requirement = (name) => `  - id:\n    status: DRAFT\n    level: REQUIRED\n    statement: The Registry uses ${name}.\n    test: resources/tests/${name}\n`;
+  await write(sourceRoot, 'requirements/service.md', `---\ntitle: Service\ndescription: A service.\nrequirements:\n${requirement('shown.py')}${requirement('data.bin')}---\n`);
+  await generateSite({ sourceRoot, siteRoot, base: '/' });
+  const output = await readFile(path.join(siteRoot, 'src/content/docs/requirements/service.md'), 'utf8');
+  assert.ok(output.includes(`<summary>Show the test</summary>\n\n\`\`\`\`python\n${code}\`\`\`\`\n\n</details>`));
+  assert.equal(output.split('Show the test').length, 2);
+  for (const name of ['shown.py', 'data.bin']) {
+    assert.match(output, new RegExp(`<a class="requirement-test-link" href="https://github\\.com/example/registries/blob/[0-9a-f]{40}/resources/tests/${name.replace('.', '\\.')}">`));
+  }
+});
+
 test('unreferenced repository files are not published as support downloads', async () => {
   const { sourceRoot, siteRoot } = await fixture();
   await write(sourceRoot, 'package-lock.json', '{"lockfileVersion":3}\n');

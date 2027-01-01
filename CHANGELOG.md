@@ -4,6 +4,10 @@ All notable changes to the GovStack specification renderer are recorded here. Th
 
 ## Unreleased
 
+### Added
+
+- **The test of a requirement is shown on its page**, in a section that opens under the requirement, with a link to the file in the source repository at the commit that is built. A test in a language the renderer does not know, or longer than 64 KiB, is only linked. Search leaves the code out.
+
 ### Changed
 
 - **A page may link to a Markdown file that `toc.yml` does not list.** The build no longer stops. The file is still not published: the link leads to it in the source repository, at the commit that is built, and a warning names it. A link to a file that does not exist still stops the build. Decision records are published under *Resources* as before.

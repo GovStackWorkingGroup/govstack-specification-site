@@ -333,12 +333,20 @@ function collectReferencedSupportPaths(pages, pageSources) {
   return { references, unlisted };
 }
 
+// The address of a source file on GitHub, at the commit that is built. Undefined when
+// metadata.yml names no GitHub repository.
+function sourceAddress(metadata, revision, target) {
+  const repository = String(metadata.repository ?? '').replace(/\/+$/, '').replace(/\.git$/, '');
+  if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+$/.test(repository)) return undefined;
+  return `${repository}/blob/${revision}/${target.split('/').map(encodeURIComponent).join('/')}`;
+}
+
 // Whether toc.yml should list these files is for the tests of the Specification Framework to
 // say. A link to a file that does not exist still stops the build: it would lead nowhere.
 async function repositoryLinksFor(unlisted, { sourceRoot, metadata, warnings }) {
   const links = new Map();
   if (!unlisted.size) return links;
-  const repository = String(metadata.repository ?? '').replace(/\/+$/, '').replace(/\.git$/, '');
+  const { sourceRevision } = await gitSourceState(sourceRoot);
   for (const [target, from] of unlisted) {
     let details;
     try {
@@ -347,10 +355,11 @@ async function repositoryLinksFor(unlisted, { sourceRoot, metadata, warnings }) 
       if (error.code !== 'ENOENT') throw error;
     }
     if (!details?.isFile()) throw new Error(`${from}: links to ${target}, which does not exist`);
-    if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+$/.test(repository) || !isPublishableSupportPath(target)) {
+    const address = sourceAddress(metadata, sourceRevision, target);
+    if (!address || !isPublishableSupportPath(target)) {
       throw new Error(`${from}: local Markdown page ${target} is not listed in toc.yml, and has no address in a GitHub repository to link to`);
     }
-    links.set(target, `${repository}/blob/${(await gitSourceState(sourceRoot)).sourceRevision}/${target.split('/').map(encodeURIComponent).join('/')}`);
+    links.set(target, address);
     warnings.push(`${target}: not listed in toc.yml; ${from} links to it in the source repository`);
   }
   return links;
@@ -370,6 +379,43 @@ function referencedSupportPathIncludes(relative, referencedPaths) {
     const candidate = reference.replace(/\/+$/, '');
     return candidate === normalized || candidate.startsWith(`${normalized}/`);
   });
+}
+
+const TEST_LANGUAGES = new Map([
+  ['.py', 'python'], ['.feature', 'gherkin'], ['.js', 'javascript'], ['.mjs', 'javascript'], ['.ts', 'typescript'],
+  ['.java', 'java'], ['.sh', 'bash'], ['.json', 'json'], ['.yml', 'yaml'], ['.yaml', 'yaml'], ['.xml', 'xml'],
+]);
+const LONGEST_TEST_SHOWN = 64 * 1024;
+
+// The source path a test field names, or undefined for a web URL or another identifier.
+function testPath(value) {
+  const text = String(value ?? '');
+  if (!text || isExternalReference(text) || /\s/.test(text)) return undefined;
+  return path.posix.normalize(text.replace(/[?#].*$/, '').replace(/^\/+/, ''));
+}
+
+// Reads the tests that requirements name, so that their page can show them. A test that
+// cannot be shown, such as a folder or a file of a type not listed above, is only linked.
+async function readTests(pages, { sourceRoot, metadata, pageRoutes }) {
+  const tests = new Map();
+  const targets = new Set(pages.flatMap((page) =>
+    flattenRequirements(page.frontmatter.requirements).map(({ requirement }) => testPath(requirement?.test))));
+  targets.delete(undefined);
+  if (!targets.size) return tests;
+  const { sourceRevision } = await gitSourceState(sourceRoot);
+  for (const target of targets) {
+    // A test that is a page of the book is linked as such.
+    if (pageRoutes.has(target) || !isPublishableSupportPath(target)) continue;
+    const file = path.join(sourceRoot, target);
+    const details = await lstat(file).catch(() => undefined);
+    // A link to another place is left to the checks on support files.
+    if (!details || (await realpath(file).catch(() => undefined)) !== file) continue;
+    const address = sourceAddress(metadata, sourceRevision, target);
+    const language = TEST_LANGUAGES.get(path.posix.extname(target).toLowerCase());
+    const shown = details.isFile() && language && details.size <= LONGEST_TEST_SHOWN;
+    tests.set(target, { address, language, code: shown ? await readFile(file, 'utf8') : undefined });
+  }
+  return tests;
 }
 
 function rewriteReference({ url, sourceName, pageRoutes, pageAnchors, base, repositoryLinks }) {
@@ -555,6 +601,27 @@ function referenceValue(value, context) {
   return `<a href="${htmlEscape(rootReference(text, context.pageRoutes, context.base))}">${label}</a>`;
 }
 
+function testRow(requirement, context) {
+  const address = context.tests?.get(testPath(requirement.test))?.address;
+  if (!address) return referenceValue(requirement.test, context);
+  return `<code>${htmlEscape(requirement.test)}</code> <a class="requirement-test-link" href="${htmlEscape(address)}">View in the repository</a>`;
+}
+
+// The code of a test, as a fenced block so that it is highlighted like any other code. Search
+// leaves it out: it would hide the requirements under words of the code.
+function testMarkup(requirement, context) {
+  const test = context.tests?.get(testPath(requirement.test));
+  if (!test?.code?.trim()) return '';
+  const fence = '`'.repeat(Math.max(3, ...[...test.code.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+  return `<details class="requirement-proof requirement-test" data-pagefind-ignore="all"><summary>Show the test</summary>
+
+${fence}${test.language}
+${test.code.replace(/\r\n?/g, '\n').trimEnd()}
+${fence}
+
+</details>`;
+}
+
 function requirementCard(requirement, anchor, context, parent) {
   const options = !parent && Array.isArray(requirement.options) ? requirement.options : [];
   const isVariationPoint = !parent && Boolean(requirement.select || options.length);
@@ -612,7 +679,7 @@ function requirementCard(requirement, anchor, context, parent) {
   if (verification.label) rows.push(['Verification', htmlEscape(verification.label)]);
   if (requirement.contract) rows.push(['Contract', referenceValue(requirement.contract, context)]);
   if (requirement.api_operation_id) rows.push(['Operation', `<code>${htmlEscape(requirement.api_operation_id)}</code>`]);
-  if (requirement.test) rows.push(['Test', referenceValue(requirement.test, context)]);
+  if (requirement.test) rows.push(['Test', testRow(requirement, context)]);
   const rowMarkup = rows
     .map(([label, value]) => `<div><dt>${htmlEscape(label)}</dt><dd>${String(value)}</dd></div>`)
     .join('');
@@ -653,6 +720,7 @@ ${options.map((option, index) => requirementCard(option ?? {}, `${anchor}-option
   ${rowMarkup ? `<dl class="requirement-rows">${rowMarkup}</dl>` : ''}
   ${visible}
   ${proofMarkup}
+  ${testMarkup(requirement, context)}
   ${optionMarkup}
 </article>`;
 }
@@ -1763,6 +1831,7 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     capabilities,
     capabilitiesOnHome: capabilities.size > 0,
     keyView,
+    tests: await readTests(loaded, { sourceRoot: absoluteSourceRoot, metadata, pageRoutes }),
     legacyObservability: !loaded.some((page) =>
       flattenRequirements(page.frontmatter.requirements).some(({ requirement }) => requirement?.interaction),
     ),
