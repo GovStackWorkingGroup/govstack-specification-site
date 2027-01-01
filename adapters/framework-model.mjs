@@ -537,9 +537,15 @@ function terminologyEntries(data, sourceName, warnings) {
 function termFacts(entry, termAnchors, sourceName, warnings) {
   const escape = (value) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
   const code = (value) => `<code>${escape(value)}</code>`;
+  const linkedSource = (value) => value.split(/(https?:\/\/[^\s<>"']+)/g).map((part) => {
+    if (!/^https?:\/\//.test(part)) return escape(part);
+    const url = part.replace(/[.,;:!?)]*$/, '');
+    const punctuation = part.slice(url.length);
+    return `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(url)}</a>${escape(punctuation)}`;
+  }).join('');
   const facts = [];
   if (entry.source) {
-    const source = /^govstack:/.test(entry.source) ? code(entry.source) : escape(entry.source);
+    const source = /^govstack:/.test(entry.source) ? code(entry.source) : linkedSource(entry.source);
     facts.push(`Source: ${source}${entry.origin === 'adapted' ? ', modified' : ''}`);
   }
   if (entry.related.length) {
