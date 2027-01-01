@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -215,7 +215,7 @@ test('support path policy allows public compatibility paths and rejects hidden c
   }
 });
 
-test('a local Markdown link outside toc.yml is rejected instead of becoming a page', async () => {
+test('a local Markdown link outside toc.yml leads to the repository instead of becoming a page', async () => {
   const { sourceRoot, siteRoot } = await fixture();
   await write(sourceRoot, 'resources/unlisted.md', '# Unlisted\n');
   const readmePath = path.join(sourceRoot, 'README.md');
@@ -224,10 +224,33 @@ test('a local Markdown link outside toc.yml is rejected instead of becoming a pa
     `${await readFile(readmePath, 'utf8')}\n[Unlisted page](resources/unlisted.md).\n`,
   );
 
+  const manifest = await generateSite({ sourceRoot, siteRoot, base: '/' });
+  const home = await readFile(path.join(siteRoot, 'src/content/docs/index.md'), 'utf8');
+  assert.match(home, /\[Unlisted page\]\(https:\/\/github\.com\/[^)]+\/blob\/[0-9a-f]{40}\/resources\/unlisted\.md\)/);
+  assert.equal(manifest.pages.some(({ source }) => source === 'resources/unlisted.md'), false);
+  assert.ok(manifest.warnings.some((warning) => warning.startsWith('resources/unlisted.md: not listed in toc.yml')));
+
+  await rm(path.join(sourceRoot, 'resources/unlisted.md'));
   await assert.rejects(
     generateSite({ sourceRoot, siteRoot, base: '/' }),
-    /README\.md: local Markdown page resources\/unlisted\.md is not listed in toc\.yml/i,
+    /README\.md: links to resources\/unlisted\.md, which does not exist/,
   );
+});
+
+test('a requirement shows its test and links to it in the repository', async () => {
+  const { sourceRoot, siteRoot } = await fixture();
+  const code = 'def test():\n\n    return "```", "</details>"\n';
+  await write(sourceRoot, 'resources/tests/shown.py', code);
+  await write(sourceRoot, 'resources/tests/data.bin', 'binary');
+  const requirement = (name) => `  - id:\n    status: DRAFT\n    level: REQUIRED\n    statement: The Registry uses ${name}.\n    test: resources/tests/${name}\n`;
+  await write(sourceRoot, 'requirements/service.md', `---\ntitle: Service\ndescription: A service.\nrequirements:\n${requirement('shown.py')}${requirement('data.bin')}---\n`);
+  await generateSite({ sourceRoot, siteRoot, base: '/' });
+  const output = await readFile(path.join(siteRoot, 'src/content/docs/requirements/service.md'), 'utf8');
+  assert.ok(output.includes(`<summary>Show the test</summary>\n\n\`\`\`\`python\n${code}\`\`\`\`\n\n</details>`));
+  assert.equal(output.split('Show the test').length, 2);
+  for (const name of ['shown.py', 'data.bin']) {
+    assert.match(output, new RegExp(`<a class="requirement-test-link" href="https://github\\.com/example/registries/blob/[0-9a-f]{40}/resources/tests/${name.replace('.', '\\.')}">`));
+  }
 });
 
 test('unreferenced repository files are not published as support downloads', async () => {
