@@ -283,8 +283,11 @@ function decodedPathname(sourceName, pathname) {
   }
 }
 
+// Collects the support files that pages refer to, and the Markdown files they link to that
+// toc.yml does not list. Those are not published: a link to one leads to the source repository.
 function collectReferencedSupportPaths(pages, pageSources) {
   const references = new Set();
+  const unlisted = new Map();
   for (const page of pages) {
     for (const reference of localReferences(page.tree)) {
       if (isExternalReference(reference) || reference.startsWith('#')) continue;
@@ -294,9 +297,7 @@ function collectReferencedSupportPaths(pages, pageSources) {
       if (target === '.') continue;
       if (target.endsWith('.md')) {
         if (!pageSources.has(target)) {
-          throw new Error(
-            `${page.sourceName}: local Markdown page ${target} is not listed in toc.yml; add it to toc.yml or link to its repository URL`,
-          );
+          if (!unlisted.has(target)) unlisted.set(target, page.sourceName);
         }
         continue;
       }
@@ -329,7 +330,30 @@ function collectReferencedSupportPaths(pages, pageSources) {
       }
     }
   }
-  return references;
+  return { references, unlisted };
+}
+
+// Whether toc.yml should list these files is for the tests of the Specification Framework to
+// say. A link to a file that does not exist still stops the build: it would lead nowhere.
+async function repositoryLinksFor(unlisted, { sourceRoot, metadata, warnings }) {
+  const links = new Map();
+  if (!unlisted.size) return links;
+  const repository = String(metadata.repository ?? '').replace(/\/+$/, '').replace(/\.git$/, '');
+  for (const [target, from] of unlisted) {
+    let details;
+    try {
+      details = await stat(path.join(sourceRoot, target));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    if (!details?.isFile()) throw new Error(`${from}: links to ${target}, which does not exist`);
+    if (!/^https:\/\/github\.com\/[^/\s]+\/[^/\s]+$/.test(repository) || !isPublishableSupportPath(target)) {
+      throw new Error(`${from}: local Markdown page ${target} is not listed in toc.yml, and has no address in a GitHub repository to link to`);
+    }
+    links.set(target, `${repository}/blob/${(await gitSourceState(sourceRoot)).sourceRevision}/${target.split('/').map(encodeURIComponent).join('/')}`);
+    warnings.push(`${target}: not listed in toc.yml; ${from} links to it in the source repository`);
+  }
+  return links;
 }
 
 function assertReferencedSupportPathsAllowed(referencedPaths) {
@@ -348,7 +372,7 @@ function referencedSupportPathIncludes(relative, referencedPaths) {
   });
 }
 
-function rewriteReference({ url, sourceName, pageRoutes, pageAnchors, base }) {
+function rewriteReference({ url, sourceName, pageRoutes, pageAnchors, base, repositoryLinks }) {
   if (isExternalReference(url)) return url;
   if (url.startsWith('#')) {
     const id = decodeURIComponent(url.slice(1));
@@ -360,6 +384,8 @@ function rewriteReference({ url, sourceName, pageRoutes, pageAnchors, base }) {
   const { pathname, query, fragment } = splitReference(url);
   const target = localTarget(sourceName, pathname);
   if (target === '.') return `${baseUrl(base)}${query}${fragment}`;
+  const repositoryLink = repositoryLinks?.get(decodedPathname(sourceName, target));
+  if (repositoryLink) return `${repositoryLink}${fragment}`;
   if (pageRoutes.has(target)) {
     if (fragment) {
       const id = decodeURIComponent(fragment.slice(1));
@@ -394,11 +420,11 @@ function destinationRange(source, node, sourceName) {
   return { start: start + relativeStart, end: start + relativeEnd };
 }
 
-function referenceReplacements({ tree, source, sourceName, pageRoutes, pageAnchors, base }) {
+function referenceReplacements({ tree, source, sourceName, pageRoutes, pageAnchors, base, repositoryLinks }) {
   const replacements = [];
   visit(tree, (node) => {
     if (node.type === 'link' || node.type === 'image') {
-      const rewritten = rewriteReference({ url: node.url, sourceName, pageRoutes, pageAnchors, base });
+      const rewritten = rewriteReference({ url: node.url, sourceName, pageRoutes, pageAnchors, base, repositoryLinks });
       if (rewritten !== node.url) {
         replacements.push({ ...destinationRange(source, node, sourceName), value: rewritten });
       }
@@ -413,6 +439,7 @@ function referenceReplacements({ tree, source, sourceName, pageRoutes, pageAncho
         pageRoutes,
         pageAnchors,
         base,
+        repositoryLinks,
       });
       return `${groups.attribute}=${groups.quote}${url}${groups.quote}`;
     });
@@ -518,13 +545,13 @@ function conditionRow(field, names, context) {
 }
 
 // A contract or test: a source path links to its published page or file, a web URL
-// links as written, and any other identifier, such as a specification URN, is shown
-// as written without a link.
+// links as written, and any other identifier, such as a specification URN or the name of a
+// standard ("ISO 15836-1:2017"), is shown as written without a link.
 function referenceValue(value, context) {
   const text = String(value);
   const label = `<code>${htmlEscape(text)}</code>`;
   if (/^https?:\/\//i.test(text)) return `<a href="${htmlEscape(text)}">${label}</a>`;
-  if (isExternalReference(text)) return label;
+  if (isExternalReference(text) || /\s/.test(text)) return label;
   return `<a href="${htmlEscape(rootReference(text, context.pageRoutes, context.base))}">${label}</a>`;
 }
 
@@ -917,7 +944,9 @@ function transformBody({ page, pageRoutes, pageAnchors, base, metadata, authors,
   }
   if (!page.generated) {
     replacements.push(
-      ...referenceReplacements({ tree, source, sourceName, pageRoutes, pageAnchors, base }),
+      ...referenceReplacements({
+        tree, source, sourceName, pageRoutes, pageAnchors, base, repositoryLinks: context.repositoryLinks,
+      }),
     );
   }
   let body = applyReplacements(source, replacements, sourceName).replace(/^\s+/, '');
@@ -1674,7 +1703,8 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
     warnings,
   );
   const keyView = keyViewPage({ conditions, profiles, pageRoutes, base: normalizedBase, metadata, moduleSection: tocModel.moduleSection, warnings });
-  const referencedSupportPaths = collectReferencedSupportPaths(loaded, pageSources);
+  const { references: referencedSupportPaths, unlisted } = collectReferencedSupportPaths(loaded, pageSources);
+  const repositoryLinks = await repositoryLinksFor(unlisted, { sourceRoot: absoluteSourceRoot, metadata, warnings });
   for (const { source } of redirectMappings) {
     if (!pageRoutes.has(source) && !/\.(?:md|ya?ml)$/i.test(source)) referencedSupportPaths.add(source);
   }
@@ -1750,7 +1780,7 @@ export async function generateSite({ sourceRoot, siteRoot, base = '/', unofficia
       metadata,
       authors,
       unofficial,
-      context: renderContext,
+      context: { ...renderContext, repositoryLinks },
     });
     const reference = apiReferences.references.find((item) => item.page === page.sourceName);
     if (reference) {

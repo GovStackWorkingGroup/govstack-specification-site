@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -215,7 +215,7 @@ test('support path policy allows public compatibility paths and rejects hidden c
   }
 });
 
-test('a local Markdown link outside toc.yml is rejected instead of becoming a page', async () => {
+test('a local Markdown link outside toc.yml leads to the repository instead of becoming a page', async () => {
   const { sourceRoot, siteRoot } = await fixture();
   await write(sourceRoot, 'resources/unlisted.md', '# Unlisted\n');
   const readmePath = path.join(sourceRoot, 'README.md');
@@ -224,9 +224,16 @@ test('a local Markdown link outside toc.yml is rejected instead of becoming a pa
     `${await readFile(readmePath, 'utf8')}\n[Unlisted page](resources/unlisted.md).\n`,
   );
 
+  const manifest = await generateSite({ sourceRoot, siteRoot, base: '/' });
+  const home = await readFile(path.join(siteRoot, 'src/content/docs/index.md'), 'utf8');
+  assert.match(home, /\[Unlisted page\]\(https:\/\/github\.com\/[^)]+\/blob\/[0-9a-f]{40}\/resources\/unlisted\.md\)/);
+  assert.equal(manifest.pages.some(({ source }) => source === 'resources/unlisted.md'), false);
+  assert.ok(manifest.warnings.some((warning) => warning.startsWith('resources/unlisted.md: not listed in toc.yml')));
+
+  await rm(path.join(sourceRoot, 'resources/unlisted.md'));
   await assert.rejects(
     generateSite({ sourceRoot, siteRoot, base: '/' }),
-    /README\.md: local Markdown page resources\/unlisted\.md is not listed in toc\.yml/i,
+    /README\.md: links to resources\/unlisted\.md, which does not exist/,
   );
 });
 

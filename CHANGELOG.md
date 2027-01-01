@@ -4,6 +4,14 @@ All notable changes to the GovStack specification renderer are recorded here. Th
 
 ## Unreleased
 
+### Changed
+
+- **A page may link to a Markdown file that `toc.yml` does not list.** The build no longer stops. The file is still not published: the link leads to it in the source repository, at the commit that is built, and a warning names it. A link to a file that does not exist still stops the build. Decision records are published under *Resources* as before.
+
+### Fixed
+
+- A `contract` that is the name of a standard, such as `ISO 15836-1:2017`, is shown as text instead of a broken link that stops the build.
+
 ## 0.3.0 - 2026-12-17
 
 This release renders the Specification Framework as it stands on its `development` branch, after ARCH-ADR-7 was closed: the core and extensions move from `conformance-profiles/` to `modules/`, extensions have a lifecycle status, functionalities realise capabilities (ARCH-TDR-1), and `terminology.yml` takes the one format set in GovStack Terminologies. The Wallet Building Block 2.0 draft and the Building Block template already use this layout. It also adds a beta build mode, so the combined site can be published as an official GovStack beta at https://beta.specs.govstack.global/.

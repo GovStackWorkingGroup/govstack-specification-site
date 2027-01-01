@@ -551,7 +551,7 @@ test('decision records that a page links to are published under resources', asyn
   assert.ok(manifest.warnings.includes('ADR/EXAMPLE-ADR-2.md: not listed in toc.yml; published under resources because ADR/EXAMPLE-ADR-1.md links to it'));
 
   const other = await fixture({ files: { 'introduction/purpose.md': '[Notes](../notes/draft.md)\n', 'notes/draft.md': '# Draft\n' } });
-  await assert.rejects(generateSite({ sourceRoot: other.sourceRoot, siteRoot: other.siteRoot, base: '/' }), /notes\/draft\.md is not listed in toc\.yml/);
+  await assert.rejects(generateSite({ sourceRoot: other.sourceRoot, siteRoot: other.siteRoot, base: '/' }), /notes\/draft\.md is not listed in toc\.yml, and has no address/);
 });
 
 test('a decision record listed in toc.yml keeps its canonical route and legacy alias', async () => {
@@ -581,6 +581,12 @@ requirements:
     contract: "govstack:spec:bb:information-mediator"
     test: https://example.invalid/tests/40
     statement: The solution uses another Building Block.
+  - id: '41'
+    status: PUBLISHED
+    level: REQUIRED
+    interaction: FILE
+    contract: "ISO 15836-1:2017"
+    statement: The solution writes metadata.
 ---
 `,
     },
@@ -588,5 +594,6 @@ requirements:
   await generateSite({ sourceRoot, siteRoot, base: '/bb/example/' });
   const output = await page(siteRoot, 'conformance-profiles/extension-x/functionalities/functionality-x');
   assert.match(output, /<dt>Contract<\/dt><dd><code>govstack:spec:bb:information-mediator<\/code><\/dd>/);
+  assert.match(output, /<dt>Contract<\/dt><dd><code>ISO 15836-1:2017<\/code><\/dd>/);
   assert.match(output, /<dt>Test<\/dt><dd><a href="https:\/\/example\.invalid\/tests\/40"><code>/);
 });
